@@ -43,9 +43,6 @@ async function handleManagerApi(request, env, url) {
   }
 
   if (url.pathname === "/api/manager/settings" && request.method === "PUT") {
-    const denied = await requireAdmin(request, env);
-    if (denied) return denied;
-
     let body;
     try { body = await request.json(); } catch { return jsonResponse({ error: "요청 JSON이 올바르지 않습니다." }, 400); }
     if (!Array.isArray(body.members) || body.members.length > 300 || !body.members.every(isValidMember)) {
@@ -94,9 +91,6 @@ async function handleManagerApi(request, env, url) {
   }
 
   if (url.pathname === "/api/manager/snapshots" && request.method === "POST") {
-    const denied = await requireAdmin(request, env);
-    if (denied) return denied;
-
     let body;
     try { body = await request.json(); } catch { return jsonResponse({ error: "요청 JSON이 올바르지 않습니다." }, 400); }
     if (!snapshotKinds.has(body.kind) || !isValidDate(body.date) ||
