@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3f5f2">
+    <meta name="description" content="뽀시뽀시 길드 관리자 기록 포털">
+    <title>뽀시뽀시 관리자</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="/" aria-label="뽀시뽀시 관리자 홈">
+          <span class="brand-mark">뽀</span>
+          <span><strong>뽀시뽀시</strong><small>GUILD OFFICE</small></span>
+        </a>
+        <div class="nav-label">관리 메뉴</div>
+        <nav class="main-nav" aria-label="관리 페이지">
+          <button class="nav-item active" data-page="strategy" type="button"><span class="nav-icon">▦</span><span>격전지 전략 계산기</span></button>
+          <button class="nav-item" data-page="attendance" type="button"><span class="nav-icon">▤</span><span>회명표 기록</span></button>
+          <button class="nav-item" data-page="kills" type="button"><span class="nav-icon">↗</span><span>격추 기록</span></button>
+          <button class="nav-item" data-page="rewards" type="button"><span class="nav-icon">◫</span><span>이벤트 보상 분배</span></button>
+          <button class="nav-item" data-page="lottery" type="button"><span class="nav-icon">✳</span><span>보스 통합추첨기</span></button>
+        </nav>
+        <div class="sidebar-footer"><span class="status-dot"></span><span id="connection-status">연결 확인 중</span></div>
+      </aside>
+
+      <main class="main-area">
+        <header class="topbar">
+          <div class="mobile-brand"><span class="brand-mark">뽀</span><strong>뽀시뽀시 관리자</strong></div>
+          <div class="topbar-meta"><span class="live-dot"></span><span>길드 운영</span><span class="meta-divider"></span><span id="today-label"></span></div>
+        </header>
+        <section class="workspace">
+          <div class="page-heading">
+            <div><p class="eyebrow" id="page-eyebrow">BATTLEFIELD</p><h1 id="page-title">격전지 전략 계산기</h1><p id="page-description" class="page-description"></p></div>
+          </div>
+          <div id="page-content"></div>
+        </section>
+      </main>
+    </div>
+    <dialog id="admin-dialog" class="admin-dialog" aria-labelledby="admin-dialog-title">
+      <form id="admin-form">
+        <p class="section-kicker">ADMIN ACCESS</p>
+        <h2 id="admin-dialog-title">관리자 저장 키</h2>
+        <p class="dialog-copy">저장 권한 확인을 위해 관리자 키를 입력하세요. 현재 탭에서만 기억합니다.</p>
+        <label class="field-label">관리자 키<input id="admin-token-input" type="password" autocomplete="current-password" required></label>
+        <div class="dialog-actions"><button class="button button-secondary" type="button" data-action="cancel-admin">취소</button><button class="button button-primary" type="submit">확인</button></div>
+      </form>
+    </dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

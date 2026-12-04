@@ -1,0 +1,139 @@
+const jsonHeaders = {
+  "Content-Type": "application/json; charset=utf-8",
+  "Cache-Control": "no-store"
+};
+
+const snapshotKinds = new Set(["strategy", "attendance", "kills", "rewards", "lottery"]);
+
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: jsonHeaders });
+}
+
+function isValidMember(member) {
+  return member &&
+    typeof member.id === "string" &&
+    typeof member.name === "string" &&
+    member.name.trim().length > 0 &&
+    member.name.length <= 80 &&
+    [member.profileKills, member.regionKills, member.totalMin, member.totalSec]
+      .every(value => Number.isFinite(value) && value >= 0);
+}
+
+function isValidDate(value) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+}
+
+async function requireAdmin(request, env) {
+  if (!env.ADMIN_TOKEN) return jsonResponse({ error: "관리자 저장 키가 설정되지 않았습니다." }, 503);
+  if (request.headers.get("X-Admin-Token") !== env.ADMIN_TOKEN) {
+    return jsonResponse({ error: "관리자 저장 키가 올바르지 않습니다." }, 403);
+  }
+  return null;
+}
+
+async function handleManagerApi(request, env, url) {
+  if (!env.DB) return jsonResponse({ error: "D1 데이터베이스 바인딩 DB가 없습니다." }, 503);
+
+  if (url.pathname === "/api/manager/settings" && request.method === "GET") {
+    const row = await env.DB.prepare(
+      "SELECT members, updated_at FROM manager_config WHERE id = 1"
+    ).first();
+    return jsonResponse(row ? { members: JSON.parse(row.members), updatedAt: row.updated_at } : null);
+  }
+
+  if (url.pathname === "/api/manager/settings" && request.method === "PUT") {
+    const denied = await requireAdmin(request, env);
+    if (denied) return denied;
+
+    let body;
+    try { body = await request.json(); } catch { return jsonResponse({ error: "요청 JSON이 올바르지 않습니다." }, 400); }
+    if (!Array.isArray(body.members) || body.members.length > 300 || !body.members.every(isValidMember)) {
+      return jsonResponse({ error: "참가자 기본정보를 확인해 주세요." }, 400);
+    }
+
+    await env.DB.prepare(`
+      INSERT INTO manager_config (id, members, updated_at)
+      VALUES (1, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(id) DO UPDATE SET members = excluded.members, updated_at = CURRENT_TIMESTAMP
+    `).bind(JSON.stringify(body.members)).run();
+    return jsonResponse({ saved: true });
+  }
+
+  if (url.pathname === "/api/manager/guild-members" && request.method === "GET") {
+    const response = await fetch("https://cathero-bbo.dami3db0.workers.dev/api/guild", {
+      headers: { Accept: "application/json" }
+    });
+    if (!response.ok) return jsonResponse({ error: "길드원 사이트에서 데이터를 가져오지 못했습니다." }, 502);
+    const data = await response.json();
+    const members = Array.isArray(data?.members) ? data.members.map(member => ({
+      name: String(member.name || "").trim(),
+      profileKills: Number(member.battleBonus) || 0,
+      profileScore: Number(member.bonus) || 0
+    })).filter(member => member.name) : [];
+    return jsonResponse({ members, sourceUpdatedAt: data?.updatedAt || null });
+  }
+
+  if (url.pathname === "/api/manager/snapshots" && request.method === "GET") {
+    const kind = url.searchParams.get("kind");
+    if (!snapshotKinds.has(kind)) return jsonResponse({ error: "기록 종류가 올바르지 않습니다." }, 400);
+    const rows = await env.DB.prepare(`
+      SELECT id, kind, record_date, title, payload, created_at
+      FROM manager_snapshots WHERE kind = ? ORDER BY record_date DESC, id DESC LIMIT 200
+    `).bind(kind).all();
+    return jsonResponse(rows.results.map(row => ({
+      id: row.id,
+      kind: row.kind,
+      date: row.record_date,
+      title: row.title,
+      payload: JSON.parse(row.payload),
+      createdAt: row.created_at
+    })));
+  }
+
+  if (url.pathname === "/api/manager/snapshots" && request.method === "POST") {
+    const denied = await requireAdmin(request, env);
+    if (denied) return denied;
+
+    let body;
+    try { body = await request.json(); } catch { return jsonResponse({ error: "요청 JSON이 올바르지 않습니다." }, 400); }
+    if (!snapshotKinds.has(body.kind) || !isValidDate(body.date) ||
+        typeof body.title !== "string" || body.title.length > 120 ||
+        !body.payload || typeof body.payload !== "object" ||
+        JSON.stringify(body.payload).length > 900000) {
+      return jsonResponse({ error: "기록의 날짜, 제목 또는 내용이 올바르지 않습니다." }, 400);
+    }
+
+    const result = await env.DB.prepare(`
+      INSERT INTO manager_snapshots (kind, record_date, title, payload)
+      VALUES (?, ?, ?, ?)
+    `).bind(body.kind, body.date, body.title.trim() || body.date, JSON.stringify(body.payload)).run();
+    return jsonResponse({ saved: true, id: result.meta.last_row_id });
+  }
+
+  if (url.pathname.startsWith("/api/manager/snapshots/") && request.method === "DELETE") {
+    const denied = await requireAdmin(request, env);
+    if (denied) return denied;
+    const id = Number(url.pathname.split("/").at(-1));
+    if (!Number.isInteger(id) || id < 1) return jsonResponse({ error: "기록 ID가 올바르지 않습니다." }, 400);
+    await env.DB.prepare("DELETE FROM manager_snapshots WHERE id = ?").bind(id).run();
+    return jsonResponse({ deleted: true });
+  }
+
+  return jsonResponse({ error: "API 경로를 찾을 수 없습니다." }, 404);
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/manager/")) {
+      try {
+        return await handleManagerApi(request, env, url);
+      } catch (error) {
+        console.error("Manager API error", error);
+        return jsonResponse({ error: "요청을 처리하지 못했습니다. D1 스키마를 확인해 주세요." }, 500);
+      }
+    }
+    return env.ASSETS.fetch(request);
+  }
+};

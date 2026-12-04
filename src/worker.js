@@ -3,6 +3,21 @@ const jsonHeaders = {
   "Cache-Control": "no-store"
 };
 
+const defaultGuildConfig = {
+  serverBonus: 6,
+  members: [
+    ["뽀청천", 350.5, 0], ["뽀댕댕", 349.3, 15], ["뽀시핑", 329.2, 5],
+    ["뽀시냥", 260.5, 0], ["뽀스타", 245.1, 5], ["뽀봉", 208.2, 5],
+    ["뽀빠이", 211.2, 0], ["뽀라돌이", 184.2, 0], ["뽀카리", 166, 0],
+    ["뽀맨", 175.1, 5], ["뽀따빅", 173.8, 5], ["뽀무룩", 180.2, 5],
+    ["뽀시태공", 151.1, 0], ["뽀나스", 157.3, 0], ["뽀송송", 116.9, 0],
+    ["뽀글이", 101.9, 0], ["뽀대", 85.3, 0], ["십캣", 4, 0],
+    ["뽀텐", 96.3, 5], ["뽀시", 73, 0], ["실험", 150, 5]
+  ].map(([name, bonus, battleBonus], index) => ({
+    id: `member-${index + 1}`, name, bonus, battleBonus
+  }))
+};
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -35,7 +50,7 @@ async function handleApi(request, env) {
       "SELECT config, updated_at FROM guild_config WHERE id = 1"
     ).first();
 
-    return jsonResponse(row ? { ...JSON.parse(row.config), updatedAt: row.updated_at } : null);
+    return jsonResponse(row ? { ...JSON.parse(row.config), updatedAt: row.updated_at } : defaultGuildConfig);
   }
 
   if (request.method === "PUT") {

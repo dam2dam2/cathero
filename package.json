@@ -4,8 +4,10 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --var ADMIN_TOKEN:local-dev-key",
+    "dev:manage": "wrangler dev --config manage/wrangler.toml --var ADMIN_TOKEN:local-dev-key",
     "deploy": "wrangler deploy",
-    "check": "node --check src/worker.js && node --check public/app.js"
+    "deploy:manage": "wrangler deploy --config manage/wrangler.toml",
+    "check": "node --check src/worker.js && node --check public/app.js && node --check manage/worker.js && node --check manage/public/app.js"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
