@@ -571,9 +571,9 @@ function renderRivals() {
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">균격 날짜<input class="date-input" type="date" data-rival-field="date" value="${escapeHtml(data.date || dateToday())}" ${dis}></label><label class="field-label" style="min-width:190px">제목<input type="text" data-rival-field="title" value="${escapeHtml(data.title || "")}" placeholder="예: 12월 5일 균격" ${dis}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="rivals">새 기록 작성</button>` : `<button class="button button-secondary" data-action="add-rival-guild">＋ 길드 추가</button><button class="button button-primary" data-action="save-rivals">기록 저장</button>`}</div></div>
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
-    <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>보스별 길드 점수 요약</h2><span class="chip">${guilds.length}개 길드</span></div>
+    <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>보스별 길드 점수 요약</h2><span class="muted">길드 아래에 닉네임별 보스 기록이 함께 표시됩니다</span><span class="chip">${guilds.length}개 길드</span></div>
       <div class="table-wrap"><table class="record-table"><thead><tr><th>길드</th><th>인원</th>${bossHead}<th>합계</th></tr></thead><tbody>
-      ${guilds.map((guild, gi) => `<tr><td class="name-cell">${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="muted">${guild.members.length}명</td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}<td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td></tr>`).join("")}
+      ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="muted">${guild.members.length}명</td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}<td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td></tr>${guild.members.map((member, mi) => `<tr class="rival-member-row"><td class="name-cell" data-ro="mn:${gi}:${mi}">↳ ${escapeHtml(member.name || "(닉네임 없음)")}</td><td></td>${RIVAL_BOSSES.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}<td data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td></tr>`).join("")}`).join("")}
       </tbody></table></div></section>
     ${guilds.map((guild, gi) => `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2><input type="text" class="guild-name-input" value="${escapeHtml(guild.name)}" placeholder="길드명" data-rival-guild="${gi}" data-rival-prop="name" aria-label="길드명" ${dis}></h2>${selected ? "" : `<div class="toolbar-right"><button class="button button-secondary button-small" data-action="add-rival-member" data-guild="${gi}">＋ 닉네임 추가</button><button class="button button-danger button-small" data-action="remove-rival-guild" data-guild="${gi}">길드 삭제</button></div>`}</div>
       <div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th>${bossHead}<th>합계</th>${selected ? "" : "<th>제외</th>"}</tr></thead><tbody>
@@ -586,11 +586,13 @@ function renderRivals() {
 function updateRivalOutputs() {
   const guilds = state.rivalDraft.guilds;
   pageContent.querySelectorAll("[data-ro]").forEach(el => {
-    const [type, gi, extra] = el.dataset.ro.split(":");
+    const [type, gi, extra, boss] = el.dataset.ro.split(":");
     const guild = guilds[Number(gi)];
     if (!guild) return;
     if (type === "gb") el.textContent = formatNumber(rivalGuildBoss(guild, Number(extra)));
     if (type === "gt") el.textContent = formatNumber(rivalGuildTotal(guild));
+    if (type === "ms") { const value = rivalScore(guild.members[Number(extra)], Number(boss)); el.textContent = value ? formatNumber(value) : "-"; }
+    if (type === "mn") el.textContent = `↳ ${guild.members[Number(extra)]?.name || "(닉네임 없음)"}`;
     if (type === "mt") el.textContent = formatNumber(rivalMemberTotal(guild.members[Number(extra)]));
   });
 }
@@ -674,11 +676,26 @@ async function importKills() {
     if (sourceMember) { member.profileKills = number(sourceMember.profileKills); updated += 1; }
     else unmatched += 1;
   });
+  await loadSnapshots("kills");
+  const latestKills = state.snapshots.kills[0];
+  const regionByName = new Map();
+  let regionUpdated = 0;
+  if (latestKills) {
+    const { rows } = normalizeKillData(latestKills.payload);
+    rows.forEach(row => regionByName.set(row.name.trim(), KILL_CATS.reduce((sum, [key]) => sum + row.p[key], 0) / KILL_CATS.length));
+    state.members.forEach(member => {
+      const region = regionByName.get(member.name.trim());
+      if (region !== undefined && region > number(member.regionKills)) {
+        member.regionKills = Number(region.toFixed(2));
+        regionUpdated += 1;
+      }
+    });
+  }
   await saveSettings();
   state.lastImportAt = new Date().toISOString();
   localStorage.setItem("cathero-manager-last-kills-import", state.lastImportAt);
   renderStrategy();
-  showToast(`프로필 점수 동기화 완료 · 갱신 ${updated}명, 매칭 없음 ${unmatched}명`);
+  showToast(`동기화 완료 · 프로필 갱신 ${updated}명, 매칭 없음 ${unmatched}명 · 지역 격추 갱신 ${regionUpdated}명${latestKills ? "" : " (격추 기록 없음)"}`);
 }
 
 async function saveSnapshot(kind, title, payload, date = dateToday()) {
@@ -890,7 +907,7 @@ document.addEventListener("input", event => {
     if (guild && target.dataset.rivalMember !== undefined) {
       const member = guild.members[Number(target.dataset.rivalMember)];
       if (target.dataset.rivalBoss) { member.scores[target.dataset.rivalBoss] = number(target.value); updateRivalOutputs(); }
-      else member[target.dataset.rivalProp] = target.value;
+      else { member[target.dataset.rivalProp] = target.value; updateRivalOutputs(); }
     }
   }
   if (target.dataset.rewardField) state.rewardDraft[target.dataset.rewardField] = target.value;
