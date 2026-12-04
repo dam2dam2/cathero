@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f2f4f3">
+    <meta name="description" content="뽀시뽀시 길드 격전지 막타 분배 계산기">
+    <title>격전지 막타 분배 계산기 | 뽀시뽀시</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <main class="page-shell">
+      <header class="page-header">
+        <div class="guild-mark" aria-hidden="true">뽀</div>
+        <div>
+          <p class="eyebrow">CATHERO · BBOSI BBOSI</p>
+          <h1>격전지 막타 분배 계산기</h1>
+        </div>
+      </header>
+
+      <section class="panel boss-panel" aria-labelledby="boss-title">
+          <div class="setting-title">
+            <p class="section-kicker">TARGET</p>
+            <h2 id="boss-title">🎯 보스 선택</h2>
+          </div>
+          <div class="boss-options" role="group" aria-label="보스 선택">
+            <button class="boss-button active" data-hp="500000" type="button" aria-pressed="true">🐱 바나냥</button>
+            <button class="boss-button" data-hp="450000" type="button" aria-pressed="false">🌙 루나</button>
+            <button class="boss-button" data-hp="400000" type="button" aria-pressed="false">🐰 루니</button>
+            <button class="boss-button" data-hp="350000" type="button" aria-pressed="false">🦊 루이</button>
+          </div>
+      </section>
+
+      <section class="results-section" aria-labelledby="results-title">
+        <div class="results-heading">
+          <div>
+            <p class="section-kicker">ATTACK PLAN</p>
+            <h2 id="results-title">참여자 <span id="participant-count">0명</span></h2>
+          </div>
+          <div class="results-actions">
+            <label class="safety-inline">
+              <span>안전계수</span>
+              <span class="number-with-unit"><input id="safety" type="number" min="0" step="any" value="101" inputmode="decimal" aria-label="안전계수"><span>%</span></span>
+            </label>
+            <button id="copy-results" class="button button-copy" type="button"><span aria-hidden="true">▣</span> 결과 복사</button>
+          </div>
+        </div>
+        <div id="participant-list" class="participant-list" aria-label="참여 길드원"></div>
+        <div id="results" class="result-grid" aria-live="polite"></div>
+      </section>
+
+      <section class="panel roster-panel" aria-labelledby="roster-title">
+        <div class="section-heading">
+          <div>
+            <p class="section-kicker">GUILD ROSTER</p>
+            <h2 id="roster-title">길드원 관리</h2>
+          </div>
+          <span id="roster-count" class="count-badge">21명</span>
+        </div>
+
+        <label class="server-bonus-field">
+          <span>서버 격추 추가점수</span>
+          <input id="server-bonus" type="number" step="any" value="6" inputmode="decimal">
+        </label>
+        <p class="helper-text">각 길드원별 프로필 점수와 격전지 전용 격추 수를 입력하세요. 서버 추가점수는 계산에 자동 반영됩니다.</p>
+
+        <div class="member-labels" aria-hidden="true">
+          <span>① 이름</span><span>② 프로필 점수</span><span>③ 격전지 전용 격추</span><span></span>
+        </div>
+        <div id="member-editor" class="member-grid"></div>
+
+        <div class="roster-actions">
+          <button id="add-member" class="button button-secondary" type="button"><span aria-hidden="true">＋</span> 길드원 추가</button>
+          <button id="save-members" class="button button-primary" type="button"><span aria-hidden="true">↥</span> 길드원 정보 저장</button>
+          <span id="save-status" class="save-status" role="status">불러오는 중…</span>
+        </div>
+      </section>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </main>
+  </body>
+</html>
