@@ -331,18 +331,47 @@ function rankControls(kind, index, row, selected) {
 }
 
 /* ---------- 회명표 ---------- */
+// 딜 표기: "451AI" = 숫자 + 단위(A=1, B=2 … Z=26, AA=27 …). 단위가 한 단계 오를 때마다 1000배.
+function parseDeal(text) {
+  const match = String(text ?? "").trim().toUpperCase().match(/^(\d+(?:\.\d+)?|\.\d+)\s*([A-Z]*)$/);
+  if (!match) return { m: 0, u: 0 };
+  return { m: Number(match[1]), u: [...match[2]].reduce((sum, ch) => sum * 26 + ch.charCodeAt(0) - 64, 0) };
+}
+
+function dealUnitLabel(unit) {
+  let label = "";
+  while (unit > 0) { unit -= 1; label = String.fromCharCode(65 + (unit % 26)) + label; unit = Math.floor(unit / 26); }
+  return label;
+}
+
+function dealDiff(current, previous) {
+  const a = parseDeal(current), b = parseDeal(previous);
+  let u = Math.max(a.u, b.u);
+  let m = a.m * 1000 ** (a.u - u) - b.m * 1000 ** (b.u - u);
+  while (Math.abs(m) >= 1000) { m /= 1000; u += 1; }
+  while (m !== 0 && Math.abs(m) < 1 && u > 0) { m *= 1000; u -= 1; }
+  return { m: Math.abs(m) < 1e-9 ? 0 : m, u };
+}
+
+function dealDeltaHtml(current, previous) {
+  const { m, u } = dealDiff(current, previous);
+  if (m === 0) return `<span class="muted">0</span>`;
+  const text = `${Number(Math.abs(m).toFixed(2))}${dealUnitLabel(u)}`;
+  return m > 0 ? `<span class="delta-up">+${text}</span>` : `<span class="delta-down">−${text}</span>`;
+}
+
 function normalizeAttendanceRows(payload) {
   if (Array.isArray(payload?.rows)) {
     return payload.rows.map(row => ({
       id: String(row.id || makeId()), name: String(row.name || ""),
-      hit: number(row.hit), evade: number(row.evade), deal: number(row.deal), deck: String(row.deck ?? ""),
+      hit: number(row.hit), evade: number(row.evade), deal: String(row.deal ?? ""), deck: String(row.deck ?? ""),
       highlight: Boolean(row.highlight),
-      prevHit: number(row.prevHit), prevEvade: number(row.prevEvade), prevDeal: number(row.prevDeal)
+      prevHit: number(row.prevHit), prevEvade: number(row.prevEvade), prevDeal: String(row.prevDeal ?? "")
     }));
   }
   return (payload?.entries || []).map(entry => ({
     id: String(entry.id || makeId()), name: String(entry.name || ""),
-    hit: 0, evade: 0, deal: 0, deck: String(entry.value ?? ""), highlight: false, prevHit: 0, prevEvade: 0, prevDeal: 0
+    hit: 0, evade: 0, deal: "", deck: String(entry.value ?? ""), highlight: false, prevHit: 0, prevEvade: 0, prevDeal: ""
   }));
 }
 
@@ -360,9 +389,9 @@ function initAttendanceDraft() {
   state.members.forEach(member => { if (!used.has(member.id)) ordered.push([member, null]); });
   draft.rows = ordered.map(([member, prev]) => ({
     id: member.id, name: member.name,
-    hit: prev ? prev.hit : 0, evade: prev ? prev.evade : 0, deal: prev ? prev.deal : 0, deck: prev ? prev.deck : "",
+    hit: prev ? prev.hit : 0, evade: prev ? prev.evade : 0, deal: prev ? prev.deal : "", deck: prev ? prev.deck : "",
     highlight: prev ? prev.highlight : false,
-    prevHit: prev ? prev.hit : 0, prevEvade: prev ? prev.evade : 0, prevDeal: prev ? prev.deal : 0
+    prevHit: prev ? prev.hit : 0, prevEvade: prev ? prev.evade : 0, prevDeal: prev ? prev.deal : ""
   }));
   draft._ready = true;
 }
@@ -372,7 +401,7 @@ function attendanceCalc(row) {
   const prevSub = row.prevHit + row.prevEvade;
   return {
     sub, prevSub, dHit: row.hit - row.prevHit, dEvade: row.evade - row.prevEvade,
-    dSub: sub - prevSub, dDeal: (row.deal - row.prevDeal) * 1000
+    dSub: sub - prevSub
   };
 }
 
@@ -384,7 +413,7 @@ function renderAttendance() {
   const dis = selected ? "disabled" : "";
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="attendance">새 기록 작성</button>` : `<button class="button button-primary" data-action="save-member-snapshot" data-kind="attendance">날짜 기록 저장</button>`}</div></div>
-    <div class="notice" style="margin-bottom:12px">딜 증감은 (현재 딜 − 이전 딜) × 1000으로 계산합니다. 이전 값은 가장 최근 저장된 기록에서 자동으로 가져옵니다. ▲▼로 순위를 바꾸고 ●로 행을 강조합니다.</div>
+    <div class="notice" style="margin-bottom:12px">딜은 451AI처럼 숫자+단위로 입력합니다(A→B, Z→AA처럼 단위가 한 단계 오르면 1000배). 이전 값은 가장 최근 저장된 기록에서 자동으로 가져옵니다. ▲▼로 순위를 바꾸고 ●로 행을 강조합니다.</div>
     <section class="panel"><div class="panel-header"><h2>회명표 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span></div>
     <div class="table-wrap"><table class="record-table"><thead><tr><th>순위</th><th>닉네임</th><th>명중</th><th>회피</th><th>소계</th><th>딜</th><th>덱</th><th>이전 명중</th><th>명중 증감</th><th>이전 회피</th><th>회피 증감</th><th>이전 소계</th><th>소계 증감</th><th>이전 딜</th><th>딜 증감</th></tr></thead>
     <tbody>${rows.map((row, index) => {
@@ -392,11 +421,11 @@ function renderAttendance() {
       const input = (prop, type = "number") => `<input type="${type}" ${type === "number" ? 'step="any"' : ""} value="${escapeHtml(row[prop])}" data-att-row="${index}" data-att-prop="${prop}" ${dis}>`;
       return `<tr class="${row.highlight ? "row-highlight" : ""}" data-att-tr="${index}">
         <td>${rankControls("attendance", index, row, selected)}</td><td class="name-cell">${escapeHtml(row.name)}</td>
-        <td>${input("hit")}</td><td>${input("evade")}</td><td data-ao="sub">${fmt(calc.sub)}</td><td>${input("deal")}</td><td>${input("deck", "text")}</td>
+        <td>${input("hit")}</td><td>${input("evade")}</td><td data-ao="sub">${fmt(calc.sub)}</td><td>${input("deal", "text")}</td><td>${input("deck", "text")}</td>
         <td class="muted">${fmt(row.prevHit)}</td><td data-ao="dHit">${deltaHtml(calc.dHit)}</td>
         <td class="muted">${fmt(row.prevEvade)}</td><td data-ao="dEvade">${deltaHtml(calc.dEvade)}</td>
         <td class="muted">${fmt(calc.prevSub)}</td><td data-ao="dSub">${deltaHtml(calc.dSub)}</td>
-        <td class="muted">${fmt(row.prevDeal)}</td><td data-ao="dDeal">${deltaHtml(calc.dDeal)}</td></tr>`;
+        <td class="muted">${escapeHtml(row.prevDeal || "0")}</td><td data-ao="dDeal">${dealDeltaHtml(row.deal, row.prevDeal)}</td></tr>`;
     }).join("")}</tbody></table></div></section>
     ${recordHistory("attendance")}`;
 }
@@ -410,7 +439,7 @@ function updateAttendanceRow(index) {
   tr.querySelector('[data-ao="dHit"]').innerHTML = deltaHtml(calc.dHit);
   tr.querySelector('[data-ao="dEvade"]').innerHTML = deltaHtml(calc.dEvade);
   tr.querySelector('[data-ao="dSub"]').innerHTML = deltaHtml(calc.dSub);
-  tr.querySelector('[data-ao="dDeal"]').innerHTML = deltaHtml(calc.dDeal);
+  tr.querySelector('[data-ao="dDeal"]').innerHTML = dealDeltaHtml(row.deal, row.prevDeal);
 }
 
 /* ---------- 격추 ---------- */
@@ -836,7 +865,7 @@ document.addEventListener("input", event => {
   if (target.dataset.attRow !== undefined) {
     const row = state.drafts.attendance.rows[Number(target.dataset.attRow)];
     if (row) {
-      row[target.dataset.attProp] = target.dataset.attProp === "deck" ? target.value : number(target.value);
+      row[target.dataset.attProp] = ["deck", "deal"].includes(target.dataset.attProp) ? target.value : number(target.value);
       updateAttendanceRow(Number(target.dataset.attRow));
     }
   }
