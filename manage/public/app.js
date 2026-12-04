@@ -195,7 +195,8 @@ function absentSummaryText(snapshot) {
   });
   const maxMiss = Math.max(0, ...missCount.values());
   const summary = Array.from({ length: maxMiss }, (_, index) =>
-    `${index + 1}회미참: ${members.filter(member => missCount.get(member.id) >= index + 1).map(member => member.name).join(" ")}`);
+    `${index + 1}회미참: ${members.filter(member => missCount.get(member.id) === index + 1).map(member => member.name).join(", ")}`)
+    .filter((line, index) => members.some(member => missCount.get(member.id) === index + 1));
   return `${String(snapshot.date).replaceAll("-", ".")} 균격\n${lines.join("\n")}${summary.length ? `\n\n${summary.join("\n")}` : ""}`;
 }
 
