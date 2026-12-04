@@ -8,6 +8,6 @@ binding = "ASSETS"
 run_worker_first = ["/api/*"]
 
 [[d1_databases]]
-binding = "DB"
-database_name = "cathero-guild"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+binding = "cathero_bbo"
+database_name = "cathero-bbo"
+database_id = "36b21c43-a55b-45ca-8c35-86c99f0a5537"
