@@ -17,16 +17,16 @@ npm run dev
 npx wrangler login
 ```
 
-2. D1 데이터베이스를 만들고, 출력된 ID를 `wrangler.toml`의 `database_id`에 입력합니다.
+2. D1 데이터베이스를 `cathero-bbo` 이름으로 만듭니다. 이미 이 데이터베이스가 있다면 새로 만들지 말고, 그 데이터베이스의 ID를 `wrangler.toml`의 `database_id`에 입력합니다. D1 바인딩 이름은 Worker 코드에서 사용하는 `DB`와 같아야 합니다.
 
 ```sh
-npx wrangler d1 create cathero-guild
+npx wrangler d1 create cathero-bbo
 ```
 
 3. 테이블을 원격 데이터베이스에 만듭니다.
 
 ```sh
-npx wrangler d1 execute cathero-guild --remote --file=./schema.sql
+npx wrangler d1 execute cathero-bbo --remote --file=./schema.sql
 ```
 
 4. 길드원 정보를 저장할 관리자 키를 설정합니다. 명령 실행 후 터미널에서 충분히 긴 임의의 값을 입력합니다. 사이트에서 `길드원 정보 저장`을 처음 누르면 브라우저 대화상자가 표시됩니다. 같은 키를 입력해야 공용 저장소를 수정할 수 있습니다.
