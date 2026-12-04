@@ -344,20 +344,19 @@ function dealUnitLabel(unit) {
   return label;
 }
 
-function dealDiff(current, previous) {
+// 딜 증감은 이전 대비 배율로 표시한다. (100AA → 1AB 이면 ×10)
+function dealRatio(current, previous) {
   const a = parseDeal(current), b = parseDeal(previous);
-  let u = Math.max(a.u, b.u);
-  let m = a.m * 1000 ** (a.u - u) - b.m * 1000 ** (b.u - u);
-  while (Math.abs(m) >= 1000) { m /= 1000; u += 1; }
-  while (m !== 0 && Math.abs(m) < 1 && u > 0) { m *= 1000; u -= 1; }
-  return { m: Math.abs(m) < 1e-9 ? 0 : m, u };
+  if (b.m === 0) return a.m === 0 ? 1 : Infinity;
+  return (a.m / b.m) * 1000 ** (a.u - b.u);
 }
 
 function dealDeltaHtml(current, previous) {
-  const { m, u } = dealDiff(current, previous);
-  if (m === 0) return `<span class="muted">0</span>`;
-  const text = `${Number(Math.abs(m).toFixed(2))}${dealUnitLabel(u)}`;
-  return m > 0 ? `<span class="delta-up">+${text}</span>` : `<span class="delta-down">−${text}</span>`;
+  const ratio = dealRatio(current, previous);
+  if (ratio === 1) return `<span class="muted">×1</span>`;
+  if (!Number.isFinite(ratio)) return `<span class="delta-up">신규</span>`;
+  const text = ratio >= 1e6 || (ratio > 0 && ratio < 0.01) ? ratio.toExponential(2) : Number(ratio.toFixed(2)).toLocaleString("ko-KR");
+  return `<span class="${ratio > 1 ? "delta-up" : "delta-down"}">×${text}</span>`;
 }
 
 function normalizeAttendanceRows(payload) {
@@ -413,7 +412,7 @@ function renderAttendance() {
   const dis = selected ? "disabled" : "";
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="attendance">새 기록 작성</button>` : `<button class="button button-primary" data-action="save-member-snapshot" data-kind="attendance">날짜 기록 저장</button>`}</div></div>
-    <div class="notice" style="margin-bottom:12px">딜은 451AI처럼 숫자+단위로 입력합니다(A→B, Z→AA처럼 단위가 한 단계 오르면 1000배). 이전 값은 가장 최근 저장된 기록에서 자동으로 가져옵니다. ▲▼로 순위를 바꾸고 ●로 행을 강조합니다.</div>
+    <div class="notice" style="margin-bottom:12px">딜은 451AI처럼 숫자+단위로 입력합니다(A→B, Z→AA처럼 단위가 한 단계 오르면 1000배). 딜 증감은 이전 대비 배율로 표시합니다. (100AA → 1AB = ×10) 이전 값은 가장 최근 저장된 기록에서 자동으로 가져옵니다. ▲▼로 순위를 바꾸고 ●로 행을 강조합니다.</div>
     <section class="panel"><div class="panel-header"><h2>회명표 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span></div>
     <div class="table-wrap"><table class="record-table"><thead><tr><th>순위</th><th>닉네임</th><th>명중</th><th>회피</th><th>소계</th><th>딜</th><th>덱</th><th>이전 명중</th><th>명중 증감</th><th>이전 회피</th><th>회피 증감</th><th>이전 소계</th><th>소계 증감</th><th>이전 딜</th><th>딜 증감</th></tr></thead>
     <tbody>${rows.map((row, index) => {
