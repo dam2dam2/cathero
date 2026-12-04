@@ -162,6 +162,21 @@ function scoreMember(member, times, boss) {
   return { total, used, remain: Math.max(0, total - used), currentSeconds, currentScore: Math.round(factor * currentSeconds), totalScore: Math.round(factor * total), remainScore: Math.round(factor * Math.max(0, total - used)) };
 }
 
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.cssText = "position:fixed;opacity:0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    if (!ok) throw new Error("복사에 실패했습니다.");
+  }
+}
+
 function absentSummaryText(snapshot) {
   const members = snapshot.payload?.members || [];
   const times = snapshot.payload?.times || {};
@@ -209,7 +224,7 @@ function renderStrategySummary(snapshot) {
   pageContent.innerHTML = `
     <div class="toolbar">
       <div class="toolbar-left"><span class="chip">${escapeHtml(snapshot.date)}</span><span class="muted">${escapeHtml(snapshot.title)}</span></div>
-      <div class="toolbar-right"><button class="button button-primary" data-action="copy-absent">결과 복사</button><button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button></div>
+      <div class="toolbar-right"><button class="button button-primary" data-action="copy-absent">미참자 결과 복사</button><button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button></div>
     </div>
     <div class="notice" style="margin-bottom:12px">이전 전략 기록 요약 · 보스별로 1초 이상 입력된 시간만 표시합니다.</div>
     <div class="metric-grid">
@@ -483,7 +498,7 @@ document.addEventListener("click", async event => {
   const action = button.dataset.action;
   try {
     if (action === "copy-absent") {
-      await navigator.clipboard.writeText(absentSummaryText(state.strategyView));
+      await copyText(absentSummaryText(state.strategyView));
       showToast("미참 결과를 복사했습니다.");
     }
     if (action === "select-boss") { state.strategyBoss = Number(button.dataset.boss); renderStrategy(); }
