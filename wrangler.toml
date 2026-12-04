@@ -1,4 +1,4 @@
-name = "cathero-guild-calculator"
+name = "cathero-bbo"
 main = "src/worker.js"
 compatibility_date = "2026-11-29"
 
