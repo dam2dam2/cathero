@@ -327,5 +327,4 @@ document.querySelector("#copy-results").addEventListener("click", async () => {
 });
 
 document.querySelector("#results-title").setAttribute("aria-label", "참여자 계산 결과");
-document.title = `${bossNames[state.bossHp]} · 격전지 막타 분배 계산기 | 뽀시뽀시`;
 loadMembers();

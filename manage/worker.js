@@ -61,9 +61,12 @@ async function handleManagerApi(request, env, url) {
   }
 
   if (url.pathname === "/api/manager/guild-members" && request.method === "GET") {
-    const response = await fetch("https://cathero-bbo.dami3db0.workers.dev/api/guild", {
+    const guildRequest = new Request("https://cathero-bbo.dami3db0.workers.dev/api/guild", {
       headers: { Accept: "application/json" }
     });
+    const response = env.GUILD_WORKER
+      ? await env.GUILD_WORKER.fetch(guildRequest)
+      : await fetch(guildRequest);
     if (!response.ok) return jsonResponse({ error: "길드원 사이트에서 데이터를 가져오지 못했습니다." }, 502);
     const data = await response.json();
     const members = Array.isArray(data?.members) ? data.members.map(member => ({
