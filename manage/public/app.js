@@ -17,7 +17,15 @@ const state = {
   rewardDraft: null, lotteryDraft: null, rivalDraft: null, toastTimer: null
 };
 
-const dateToday = () => new Date().toLocaleDateString("sv-SE");
+const KST = "Asia/Seoul";
+const dateToday = () => new Date().toLocaleDateString("sv-SE", { timeZone: KST });
+// D1의 CURRENT_TIMESTAMP("YYYY-MM-DD HH:MM:SS")는 UTC이므로 UTC로 해석한 뒤 한국 시간으로 표시한다.
+const parseStamp = value => {
+  const text = String(value ?? "");
+  return new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(text) ? `${text.replace(" ", "T")}Z` : text);
+};
+const formatKst = (value, options = { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) =>
+  parseStamp(value).toLocaleString("ko-KR", { timeZone: KST, ...options });
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const number = value => Number(value) || 0;
 const formatNumber = value => Math.round(number(value)).toLocaleString("ko-KR");
@@ -94,7 +102,7 @@ async function loadSnapshots(kind) {
 }
 
 async function initialize() {
-  document.querySelector("#today-label").textContent = new Date().toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" });
+  document.querySelector("#today-label").textContent = new Date().toLocaleDateString("ko-KR", { timeZone: KST, year: "numeric", month: "long", day: "numeric" });
   try {
     const config = await api("/api/manager/settings");
     if (config?.members?.length) {
@@ -141,7 +149,7 @@ function snapshotHistory(kind) {
   if (!rows.length) return `<div class="empty-state">아직 저장된 기록이 없습니다.</div>`;
   return `<div class="history-list">${rows.map(item => `
     <div class="history-row">
-      <button class="history-button" data-action="open-history" data-kind="${kind}" data-id="${item.id}"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.date)} · 저장 ${new Date(item.createdAt).toLocaleString("ko-KR")}</small></button>
+      <button class="history-button" data-action="open-history" data-kind="${kind}" data-id="${item.id}"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.date)} · 저장 ${formatKst(item.createdAt)}</small></button>
       <span class="chip">${escapeHtml(item.date)}</span>
       <button class="button button-danger button-small" data-action="delete-history" data-id="${item.id}" title="기록 삭제" aria-label="${escapeHtml(item.title)} 기록 삭제">삭제</button>
     </div>`).join("")}</div>`;
@@ -273,7 +281,7 @@ function renderStrategy() {
         <div class="boss-switch" role="group" aria-label="현재 보스">${Array.from({ length: 10 }, (_, index) => `<button class="boss-choice ${boss === index + 1 ? "active" : ""}" data-action="select-boss" data-boss="${index + 1}" type="button" ${viewing ? "disabled" : ""}>B${index + 1}</button>`).join("")}</div>
       </div>
       <div class="toolbar-right">
-        ${viewing ? `<button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button>` : `<button class="button button-secondary" data-action="add-member">＋ 참가자 추가</button><span class="import-time">${state.lastImportAt ? `마지막 불러옴 ${new Date(state.lastImportAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "불러온 시각 없음"}</span><button class="button button-secondary" data-action="import-kills">↻ 격추 불러오기</button><button class="button button-secondary" data-action="save-settings">기본정보 저장</button><button class="button button-primary" data-action="save-strategy">전략 기록 저장</button>`}
+        ${viewing ? `<button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button>` : `<button class="button button-secondary" data-action="add-member">＋ 참가자 추가</button><span class="import-time">${state.lastImportAt ? `마지막 불러옴 ${formatKst(state.lastImportAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "불러온 시각 없음"}</span><button class="button button-secondary" data-action="import-kills">↻ 격추 불러오기</button><button class="button button-secondary" data-action="save-settings">기본정보 저장</button><button class="button button-primary" data-action="save-strategy">전략 기록 저장</button>`}
       </div>
     </div>
     ${viewing ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(state.strategyView.title)}</div>` : ""}
