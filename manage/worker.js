@@ -71,8 +71,7 @@ async function handleManagerApi(request, env, url) {
     const data = await response.json();
     const members = Array.isArray(data?.members) ? data.members.map(member => ({
       name: String(member.name || "").trim(),
-      profileKills: Number(member.battleBonus) || 0,
-      profileScore: Number(member.bonus) || 0
+      profileKills: Number(member.bonus) || 0
     })).filter(member => member.name) : [];
     return jsonResponse({ members, sourceUpdatedAt: data?.updatedAt || null });
   }

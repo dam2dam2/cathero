@@ -67,6 +67,7 @@ h3 { font-size: 14px; }
 .button-secondary:hover { background: #f4f7f4; }
 .button-quiet { border-color: transparent; background: transparent; color: #59665e; }
 .button-danger { border-color: #efcfcd; background: #fff8f7; color: var(--red); }
+.participant-remove { min-width: 46px; }
 .button-small { min-height: 29px; padding: 0 8px; font-size: 11px; }
 input, select, textarea { min-width: 0; border: 1px solid #cfd8d0; border-radius: 6px; background: white; color: var(--ink); outline: none; }
 input, select { height: 36px; padding: 0 9px; }

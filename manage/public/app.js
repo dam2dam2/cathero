@@ -1,5 +1,5 @@
 const pages = {
-  strategy: ["BATTLEFIELD", "격전지 전략 계산기", "참가자별 기본정보와 보스 시간을 입력하고 날짜별 전략을 기록합니다."],
+  strategy: ["BATTLEFIELD", "격전지 전략 계산기", "참가자별 기본정보와 보스 시간을 입력하고 날짜별 전략을 기록합니다. 점수 계산: (100 + 프로필 격추 + 지역 격추 + 6) × 1.09 × 10 × 초. 길드원 이름이 일치하면 격전지 막타 분배 계산기의 프로필 점수를 프로필 격추에 반영합니다."],
   attendance: ["GUILD LOG", "회명표 기록", "길드원별 회명 정보를 날짜별로 기록하고 이전 기록을 조회합니다."],
   kills: ["GUILD LOG", "격추 기록", "길드원별 격추 수를 날짜별로 남기고 변화를 확인합니다."],
   rewards: ["EVENTS", "이벤트 보상 분배", "이벤트별 보상 항목과 길드원별 분배 수량을 기록합니다."],
@@ -192,7 +192,7 @@ function renderStrategy() {
     </div>
     <div class="panel">
       <div class="panel-header"><h2>전략표 · B${boss}</h2><span class="chip">${viewing ? "이전 기록" : "자동 계산"}</span></div>
-      <div class="table-wrap"><table><thead><tr><th>이름</th><th>프로필 격추</th><th>지역 격추</th><th>총시간 분</th><th>총시간 초</th><th>B${boss} 분</th><th>B${boss} 초</th><th>사용시간</th><th>현재 보스 점수</th><th>남은시간 / 총시간</th><th>남은점수 / 총점수</th></tr></thead>
+      <div class="table-wrap"><table><thead><tr><th>이름</th><th>프로필 격추</th><th>지역 격추</th><th>총시간 분</th><th>총시간 초</th><th>B${boss} 분</th><th>B${boss} 초</th><th>사용시간</th><th>현재 보스 점수</th><th>남은시간 / 총시간</th><th>남은점수 / 총점수</th>${viewing ? "" : "<th>참가</th>"}</tr></thead>
       <tbody>${members.map((member, index) => {
         const score = metrics[index];
         const current = (times[member.id] || {})[boss] || {};
@@ -205,14 +205,11 @@ function renderStrategy() {
           <td><input type="number" min="0" max="59" value="${number(member.totalSec)}" data-member="${escapeHtml(member.id)}" data-prop="totalSec" ${disabled}></td>
           <td><input type="number" min="0" value="${number(current.min)}" data-member="${escapeHtml(member.id)}" data-time="min" data-boss="${boss}" ${disabled}></td>
           <td><input type="number" min="0" max="59" value="${number(current.sec)}" data-member="${escapeHtml(member.id)}" data-time="sec" data-boss="${boss}" ${disabled}></td>
-          <td data-output="used" class="muted">${formatTime(score.used)}</td><td data-output="currentScore" class="score-cell">${formatNumber(score.currentScore)}</td><td data-output="remainTime">${formatTime(score.remain)} / ${formatTime(score.total)}</td><td data-output="remainScore" class="score-cell">${formatNumber(score.remainScore)} / ${formatNumber(score.totalScore)}</td>
+          <td data-output="used" class="muted">${formatTime(score.used)}</td><td data-output="currentScore" class="score-cell">${formatNumber(score.currentScore)}</td><td data-output="remainTime">${formatTime(score.remain)} / ${formatTime(score.total)}</td><td data-output="remainScore" class="score-cell">${formatNumber(score.remainScore)} / ${formatNumber(score.totalScore)}</td>${viewing ? "" : `<td><button class="button button-danger button-small participant-remove" data-action="remove-member" data-member="${escapeHtml(member.id)}" type="button" aria-label="${escapeHtml(member.name)} 참가자 제외">제외</button></td>`}
         </tr>`;
       }).join("")}</tbody></table></div>
     </div>
-    <div class="split-layout" style="margin-top:14px">
-      <section class="panel"><div class="panel-header"><h3>이전 전략 기록</h3></div><div class="panel-body">${snapshotHistory("strategy")}</div></section>
-      <aside class="notice">점수 계산: (100 + 프로필 격추 + 지역 격추 + 6) × 1.09 × 10 × 초<br>이름을 기준으로 길드 격추 데이터를 가져와 프로필 격추를 갱신합니다.</aside>
-    </div>`;
+    <section class="panel" style="margin-top:14px"><div class="panel-header"><h3>이전 전략 기록</h3></div><div class="panel-body">${snapshotHistory("strategy")}</div></section>`;
 }
 
 function getSnapshot(kind, id) { return state.snapshots[kind].find(item => String(item.id) === String(id)); }
@@ -311,15 +308,15 @@ async function importKills() {
   const source = await api("/api/manager/guild-members");
   const byName = new Map(source.members.map(member => [member.name, member]));
   let updated = 0;
-  let added = 0;
-  source.members.forEach(sourceMember => {
-    const member = state.members.find(item => item.name === sourceMember.name);
-    if (member) { member.profileKills = number(sourceMember.profileKills); updated += 1; }
-    else { state.members.push(normalizeMember({ id: makeId(), name: sourceMember.name, profileKills: sourceMember.profileKills, totalMin: 20 }, state.members.length)); added += 1; }
+  let unmatched = 0;
+  state.members.forEach(member => {
+    const sourceMember = byName.get(member.name.trim());
+    if (sourceMember) { member.profileKills = number(sourceMember.profileKills); updated += 1; }
+    else unmatched += 1;
   });
   await saveSettings();
   renderStrategy();
-  showToast(`격추 동기화 완료 · 갱신 ${updated}명, 추가 ${added}명`);
+  showToast(`프로필 점수 동기화 완료 · 갱신 ${updated}명, 매칭 없음 ${unmatched}명`);
 }
 
 async function saveSnapshot(kind, title, payload, date = dateToday()) {
@@ -393,6 +390,14 @@ document.addEventListener("click", async event => {
     if (action === "add-member") {
       state.members.push(normalizeMember({ id: makeId(), name: "새 참가자", totalMin: 20 }, state.members.length));
       renderStrategy();
+    }
+    if (action === "remove-member") {
+      const memberId = button.dataset.member;
+      state.members = state.members.filter(member => member.id !== memberId);
+      delete state.strategyTimes[memberId];
+      await saveSettings();
+      renderStrategy();
+      showToast("참가자를 목록에서 제외하고 저장했습니다.");
     }
     if (action === "save-settings") await saveSettings();
     if (action === "import-kills") await importKills();
