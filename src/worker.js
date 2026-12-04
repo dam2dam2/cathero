@@ -54,14 +54,6 @@ async function handleApi(request, env) {
   }
 
   if (request.method === "PUT") {
-    if (!env.ADMIN_TOKEN) {
-      return jsonResponse({ error: "관리자 저장 키가 설정되지 않았습니다." }, 503);
-    }
-
-    if (request.headers.get("X-Admin-Token") !== env.ADMIN_TOKEN) {
-      return jsonResponse({ error: "관리자 저장 키가 올바르지 않습니다." }, 403);
-    }
-
     let config;
     try {
       config = await request.json();
