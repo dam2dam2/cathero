@@ -162,6 +162,28 @@ function scoreMember(member, times, boss) {
   return { total, used, remain: Math.max(0, total - used), currentSeconds, currentScore: Math.round(factor * currentSeconds), totalScore: Math.round(factor * total), remainScore: Math.round(factor * Math.max(0, total - used)) };
 }
 
+function absentSummaryText(snapshot) {
+  const members = snapshot.payload?.members || [];
+  const times = snapshot.payload?.times || {};
+  const secondsOf = (member, boss) => {
+    const time = times[member.id]?.[boss] || {};
+    return number(time.min) * 60 + number(time.sec);
+  };
+  const lastBoss = Math.max(0, ...Array.from({ length: 10 }, (_, index) => index + 1)
+    .filter(boss => members.some(member => secondsOf(member, boss) >= 1)));
+  const bosses = Array.from({ length: lastBoss }, (_, index) => index + 1);
+  const missCount = new Map(members.map(member => [member.id, 0]));
+  const lines = bosses.map(boss => {
+    const absent = members.filter(member => secondsOf(member, boss) < 1);
+    absent.forEach(member => missCount.set(member.id, missCount.get(member.id) + 1));
+    return `${boss}. ${absent.length ? absent.map(member => member.name).join(", ") : "X"}`;
+  });
+  const maxMiss = Math.max(0, ...missCount.values());
+  const summary = Array.from({ length: maxMiss }, (_, index) =>
+    `${index + 1}회미참: ${members.filter(member => missCount.get(member.id) >= index + 1).map(member => member.name).join(" ")}`);
+  return `${String(snapshot.date).replaceAll("-", ".")} 균격\n${lines.join("\n")}${summary.length ? `\n\n${summary.join("\n")}` : ""}`;
+}
+
 function renderStrategySummary(snapshot) {
   const members = snapshot.payload?.members || [];
   const times = snapshot.payload?.times || {};
@@ -187,7 +209,7 @@ function renderStrategySummary(snapshot) {
   pageContent.innerHTML = `
     <div class="toolbar">
       <div class="toolbar-left"><span class="chip">${escapeHtml(snapshot.date)}</span><span class="muted">${escapeHtml(snapshot.title)}</span></div>
-      <div class="toolbar-right"><button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button></div>
+      <div class="toolbar-right"><button class="button button-primary" data-action="copy-absent">결과 복사</button><button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button></div>
     </div>
     <div class="notice" style="margin-bottom:12px">이전 전략 기록 요약 · 보스별로 1초 이상 입력된 시간만 표시합니다.</div>
     <div class="metric-grid">
@@ -460,6 +482,10 @@ document.addEventListener("click", async event => {
   if (!button) return;
   const action = button.dataset.action;
   try {
+    if (action === "copy-absent") {
+      await navigator.clipboard.writeText(absentSummaryText(state.strategyView));
+      showToast("미참 결과를 복사했습니다.");
+    }
     if (action === "select-boss") { state.strategyBoss = Number(button.dataset.boss); renderStrategy(); }
     if (action === "add-member") {
       state.members.push(normalizeMember({ id: makeId(), name: "새 참가자", totalMin: 20 }, state.members.length));
