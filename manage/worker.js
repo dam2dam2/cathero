@@ -3,7 +3,16 @@ const jsonHeaders = {
   "Cache-Control": "no-store"
 };
 
-const snapshotKinds = new Set(["strategy", "attendance", "kills", "rewards", "lottery"]);
+const snapshotKinds = new Set(["strategy", "attendance", "kills", "rewards", "lottery", "rivals"]);
+
+// 'rivals' 기록은 기존 manager_snapshots의 kind CHECK 제약에 없어 별도 테이블을 사용한다.
+const rivalsTable = "manager_rival_snapshots";
+const tableFor = kind => kind === "rivals" ? rivalsTable : "manager_snapshots";
+async function ensureRivalsTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS ${rivalsTable} (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, record_date TEXT NOT NULL,
+    title TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+}
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: jsonHeaders });
@@ -76,9 +85,10 @@ async function handleManagerApi(request, env, url) {
   if (url.pathname === "/api/manager/snapshots" && request.method === "GET") {
     const kind = url.searchParams.get("kind");
     if (!snapshotKinds.has(kind)) return jsonResponse({ error: "기록 종류가 올바르지 않습니다." }, 400);
+    if (kind === "rivals") await ensureRivalsTable(env);
     const rows = await env.DB.prepare(`
       SELECT id, kind, record_date, title, payload, created_at
-      FROM manager_snapshots WHERE kind = ? ORDER BY record_date DESC, id DESC LIMIT 200
+      FROM ${tableFor(kind)} WHERE kind = ? ORDER BY record_date DESC, id DESC LIMIT 200
     `).bind(kind).all();
     return jsonResponse(rows.results.map(row => ({
       id: row.id,
@@ -100,8 +110,9 @@ async function handleManagerApi(request, env, url) {
       return jsonResponse({ error: "기록의 날짜, 제목 또는 내용이 올바르지 않습니다." }, 400);
     }
 
+    if (body.kind === "rivals") await ensureRivalsTable(env);
     const result = await env.DB.prepare(`
-      INSERT INTO manager_snapshots (kind, record_date, title, payload)
+      INSERT INTO ${tableFor(body.kind)} (kind, record_date, title, payload)
       VALUES (?, ?, ?, ?)
     `).bind(body.kind, body.date, body.title.trim() || body.date, JSON.stringify(body.payload)).run();
     return jsonResponse({ saved: true, id: result.meta.last_row_id });
@@ -112,7 +123,9 @@ async function handleManagerApi(request, env, url) {
     if (denied) return denied;
     const id = Number(url.pathname.split("/").at(-1));
     if (!Number.isInteger(id) || id < 1) return jsonResponse({ error: "기록 ID가 올바르지 않습니다." }, 400);
-    await env.DB.prepare("DELETE FROM manager_snapshots WHERE id = ?").bind(id).run();
+    const kind = url.searchParams.get("kind");
+    if (kind === "rivals") await ensureRivalsTable(env);
+    await env.DB.prepare(`DELETE FROM ${tableFor(kind === "rivals" ? "rivals" : "")} WHERE id = ?`).bind(id).run();
     return jsonResponse({ deleted: true });
   }
 

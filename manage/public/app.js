@@ -1,11 +1,12 @@
 const pages = {
-  strategy: ["BATTLEFIELD", "격전지 전략 계산기", "참가자별 기본정보와 보스 시간을 입력하고 날짜별 전략을 기록합니다. 점수 계산: (100 + 프로필 격추 + 지역 격추 + 6) × 1.09 × 10 × 초. 길드원 이름이 일치하면 격전지 막타 분배 계산기의 프로필 점수를 프로필 격추에 반영합니다."],
+  strategy: ["BATTLEFIELD", "격전지 전략 계산기", "참가자별 기본정보와 보스 시간을 입력하고 날짜별 전략을 기록합니다. 점수 계산: (100 + 프로필 격추 + 지역 격추 + 6) × 1.09 × 10 × 초. 길드원 닉네임이 일치하면 격전지 막타 분배 계산기의 프로필 점수를 프로필 격추에 반영합니다."],
   attendance: ["GUILD LOG", "회명표 기록", "길드원별 회명 정보를 날짜별로 기록하고 이전 기록을 조회합니다."],
   kills: ["GUILD LOG", "격추 기록", "길드원별 격추 수를 날짜별로 남기고 변화를 확인합니다."],
   rewards: ["EVENTS", "이벤트 보상 분배", "이벤트별 보상 항목과 길드원별 분배 수량을 기록합니다."],
-  lottery: ["BOSS REWARDS", "보스 통합추첨기", "추첨권 가중 추첨을 진행하고 남은 보상을 나눕니다."]
+  lottery: ["BOSS REWARDS", "보스 통합추첨기", "추첨권 가중 추첨을 진행하고 남은 보상을 나눕니다."],
+  rivals: ["RIVAL GUILDS", "타길드 격전지 기록", "균격에서 만난 길드와 길드원(닉네임)을 추가하고 보스별 점수를 기록해 길드별로 요약합니다."]
 };
-const snapshotKinds = ["strategy", "attendance", "kills", "rewards", "lottery"];
+const snapshotKinds = ["strategy", "attendance", "kills", "rewards", "lottery", "rivals"];
 const pageContent = document.querySelector("#page-content");
 const state = {
   page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyView: null,
@@ -13,7 +14,7 @@ const state = {
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
   historySelection: {}, drafts: { attendance: {}, kills: {} },
-  rewardDraft: null, lotteryDraft: null, toastTimer: null
+  rewardDraft: null, lotteryDraft: null, rivalDraft: null, toastTimer: null
 };
 
 const dateToday = () => new Date().toLocaleDateString("sv-SE");
@@ -115,7 +116,7 @@ function setPage(page) {
   if (!pages[page]) return;
   state.page = page;
   state.strategyView = null;
-  if (["attendance", "kills", "rewards", "lottery"].includes(page) && !state.historySelection[page]) {
+  if (["attendance", "kills", "rewards", "lottery", "rivals"].includes(page) && !state.historySelection[page]) {
     state.historySelection[page] = state.snapshots[page][0]?.id || null;
   }
   document.querySelectorAll(".nav-item").forEach(button => button.classList.toggle("active", button.dataset.page === page));
@@ -128,9 +129,11 @@ function render() {
   document.querySelector("#page-title").textContent = title;
   document.querySelector("#page-description").textContent = description;
   if (state.page === "strategy") renderStrategy();
-  if (state.page === "attendance" || state.page === "kills") renderMemberSnapshotPage(state.page);
+  if (state.page === "attendance") renderAttendance();
+  if (state.page === "kills") renderKills();
   if (state.page === "rewards") renderRewards();
   if (state.page === "lottery") renderLottery();
+  if (state.page === "rivals") renderRivals();
 }
 
 function snapshotHistory(kind) {
@@ -237,7 +240,7 @@ function renderStrategySummary(snapshot) {
     <section class="panel">
       <div class="panel-header"><h2>${escapeHtml(snapshot.date)} 보스별 전략 요약</h2><span class="chip">읽기 전용</span></div>
       ${bossTotals.length ? `<div class="table-wrap"><table class="strategy-summary-table"><thead>
-        <tr><th rowspan="2">이름</th>${bossTotals.map(item => `<th colspan="2">B${item.boss}</th>`).join("")}<th rowspan="2">총 사용시간</th><th rowspan="2">총 점수</th></tr>
+        <tr><th rowspan="2">닉네임</th>${bossTotals.map(item => `<th colspan="2">B${item.boss}</th>`).join("")}<th rowspan="2">총 사용시간</th><th rowspan="2">총 점수</th></tr>
         <tr>${bossTotals.map(() => "<th>시간</th><th>점수</th>").join("")}</tr>
       </thead><tbody>
         ${rows.map(row => `<tr><td class="name-cell">${escapeHtml(row.member.name)}</td>${row.bossValues.map(item => `<td class="summary-time">${formatTime(item.seconds)}</td><td class="score-cell">${formatNumber(item.score)}</td>`).join("")}<td class="summary-time">${formatTime(row.bossValues.reduce((sum, item) => sum + item.seconds, 0))}</td><td class="score-cell">${formatNumber(row.bossValues.reduce((sum, item) => sum + item.score, 0))}</td></tr>`).join("")}
@@ -282,7 +285,7 @@ function renderStrategy() {
     </div>
     <details id="participant-basic-info" class="panel participant-settings" ${state.basicInfoOpen ? "open" : ""}>
       <summary><span>참가자 기본 정보 설정</span><span class="settings-summary-meta">${members.length}명 · 프로필/지역 격추 · 총시간</span></summary>
-      <div class="table-wrap"><table><thead><tr><th>이름</th><th>프로필 격추</th><th>지역 격추</th><th>총시간 분</th><th>총시간 초</th>${viewing ? "" : "<th>제외</th>"}</tr></thead><tbody>${members.map(member => `<tr>
+      <div class="table-wrap"><table><thead><tr><th>닉네임</th><th>프로필 격추</th><th>지역 격추</th><th>총시간 분</th><th>총시간 초</th>${viewing ? "" : "<th>제외</th>"}</tr></thead><tbody>${members.map(member => `<tr>
         <td><input type="text" value="${escapeHtml(member.name)}" data-member="${escapeHtml(member.id)}" data-prop="name" aria-label="${escapeHtml(member.name)} 이름" ${viewing ? "disabled" : ""}></td>
         <td><input type="number" min="0" step="any" value="${number(member.profileKills)}" data-member="${escapeHtml(member.id)}" data-prop="profileKills" aria-label="${escapeHtml(member.name)} 프로필 격추" ${viewing ? "disabled" : ""}></td>
         <td><input type="number" min="0" step="any" value="${number(member.regionKills)}" data-member="${escapeHtml(member.id)}" data-prop="regionKills" aria-label="${escapeHtml(member.name)} 지역 격추" ${viewing ? "disabled" : ""}></td>
@@ -293,7 +296,7 @@ function renderStrategy() {
     </details>
     <div class="panel">
       <div class="panel-header"><h2>전략표 · B${boss}</h2><span class="chip">${viewing ? "이전 기록" : "자동 계산"}</span></div>
-      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>이름</th><th class="active-boss-column">B${boss} 사용시간</th><th>사용시간</th><th>B${boss} 점수</th><th>남은시간 / 총시간</th><th>남은점수 / 총점수</th></tr></thead>
+      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th><th class="active-boss-column">B${boss} 사용시간</th><th>사용시간</th><th>B${boss} 점수</th><th>남은시간 / 총시간</th><th>남은점수 / 총점수</th></tr></thead>
       <tbody>${members.map((member, index) => {
         const score = metrics[index];
         const disabled = viewing ? "disabled" : "";
@@ -315,30 +318,253 @@ function renderStrategy() {
 
 function getSnapshot(kind, id) { return state.snapshots[kind].find(item => String(item.id) === String(id)); }
 
-function initMemberDraft(kind) {
-  if (!state.drafts[kind]._ready) {
-    state.drafts[kind] = Object.fromEntries(state.members.map(member => [member.id, kind === "attendance" ? "" : number(member.profileKills)]));
-    state.drafts[kind]._ready = true;
-  }
+const fmt = value => Number(number(value).toFixed(2)).toLocaleString("ko-KR");
+const deltaHtml = value => value > 0 ? `<span class="delta-up">+${fmt(value)}</span>` : value < 0 ? `<span class="delta-down">−${fmt(-value)}</span>` : `<span class="muted">0</span>`;
+
+function recordHistory(kind) {
+  return `<section class="panel" style="margin-top:14px"><div class="panel-header"><h3>이전 기록</h3></div><div class="panel-body">${snapshotHistory(kind)}</div></section>`;
 }
 
-function renderMemberSnapshotPage(kind) {
-  const title = kind === "attendance" ? "회명표" : "격추 기록";
-  const selected = getSnapshot(kind, state.historySelection[kind]);
-  const entries = selected?.payload?.entries || null;
-  if (!selected) initMemberDraft(kind);
-  const date = selected?.date || dateToday();
-  const draft = state.drafts[kind];
-  const valueLabel = kind === "attendance" ? "회명" : "격추 수";
+function rankControls(kind, index, row, selected) {
+  if (selected) return `<span class="rank-no">${index + 1}</span>`;
+  return `<div class="rank-cell"><button class="mini-button" type="button" data-action="move-row" data-kind="${kind}" data-index="${index}" data-dir="-1" aria-label="순위 올리기">▲</button><button class="mini-button" type="button" data-action="move-row" data-kind="${kind}" data-index="${index}" data-dir="1" aria-label="순위 내리기">▼</button><button class="mini-button ${row.highlight ? "active" : ""}" type="button" data-action="toggle-highlight" data-kind="${kind}" data-index="${index}" aria-label="행 강조" title="행 강조">●</button><span class="rank-no">${index + 1}</span></div>`;
+}
+
+/* ---------- 회명표 ---------- */
+function normalizeAttendanceRows(payload) {
+  if (Array.isArray(payload?.rows)) {
+    return payload.rows.map(row => ({
+      id: String(row.id || makeId()), name: String(row.name || ""),
+      hit: number(row.hit), evade: number(row.evade), deal: number(row.deal), deck: String(row.deck ?? ""),
+      highlight: Boolean(row.highlight),
+      prevHit: number(row.prevHit), prevEvade: number(row.prevEvade), prevDeal: number(row.prevDeal)
+    }));
+  }
+  return (payload?.entries || []).map(entry => ({
+    id: String(entry.id || makeId()), name: String(entry.name || ""),
+    hit: 0, evade: 0, deal: 0, deck: String(entry.value ?? ""), highlight: false, prevHit: 0, prevEvade: 0, prevDeal: 0
+  }));
+}
+
+function initAttendanceDraft() {
+  const draft = state.drafts.attendance;
+  if (draft._ready) return;
+  const latest = state.snapshots.attendance[0];
+  const previous = latest ? normalizeAttendanceRows(latest.payload) : [];
+  const used = new Set();
+  const ordered = [];
+  previous.forEach(prev => {
+    const member = state.members.find(item => item.id === prev.id || item.name === prev.name);
+    if (member && !used.has(member.id)) { used.add(member.id); ordered.push([member, prev]); }
+  });
+  state.members.forEach(member => { if (!used.has(member.id)) ordered.push([member, null]); });
+  draft.rows = ordered.map(([member, prev]) => ({
+    id: member.id, name: member.name,
+    hit: prev ? prev.hit : 0, evade: prev ? prev.evade : 0, deal: prev ? prev.deal : 0, deck: prev ? prev.deck : "",
+    highlight: prev ? prev.highlight : false,
+    prevHit: prev ? prev.hit : 0, prevEvade: prev ? prev.evade : 0, prevDeal: prev ? prev.deal : 0
+  }));
+  draft._ready = true;
+}
+
+function attendanceCalc(row) {
+  const sub = row.hit + row.evade;
+  const prevSub = row.prevHit + row.prevEvade;
+  return {
+    sub, prevSub, dHit: row.hit - row.prevHit, dEvade: row.evade - row.prevEvade,
+    dSub: sub - prevSub, dDeal: (row.deal - row.prevDeal) * 1000
+  };
+}
+
+function renderAttendance() {
+  const selected = getSnapshot("attendance", state.historySelection.attendance);
+  if (!selected) initAttendanceDraft();
+  const rows = selected ? normalizeAttendanceRows(selected.payload) : state.drafts.attendance.rows;
+  const date = selected?.date || state.drafts.attendance._date || dateToday();
+  const dis = selected ? "disabled" : "";
   pageContent.innerHTML = `
-    <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${selected ? "disabled" : ""}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="${kind}">새 기록 작성</button>` : `<button class="button button-primary" data-action="save-member-snapshot" data-kind="${kind}">날짜 기록 저장</button>`}</div></div>
-    <div class="split-layout"><section class="panel"><div class="panel-header"><h2>${title} · ${escapeHtml(date)}</h2><span class="chip">${state.members.length}명</span></div>
-      <div class="table-wrap"><table><thead><tr><th>이름</th><th>${valueLabel}</th></tr></thead><tbody>${state.members.map(member => {
-        const saved = entries?.find(item => item.id === member.id || item.name === member.name);
-        const value = saved ? saved.value : (draft[member.id] ?? (kind === "kills" ? member.profileKills : ""));
-        return `<tr><td class="name-cell">${escapeHtml(saved?.name || member.name)}</td><td>${kind === "attendance" ? `<input type="text" value="${escapeHtml(value)}" data-entry-member="${escapeHtml(member.id)}" ${selected ? "disabled" : ""} placeholder="회명 입력">` : `<input type="number" min="0" step="any" value="${number(value)}" data-entry-member="${escapeHtml(member.id)}" ${selected ? "disabled" : ""}>`}</td></tr>`;
-      }).join("")}</tbody></table></div></section>
-      <aside class="panel"><div class="panel-header"><h3>이전 기록</h3></div><div class="panel-body">${snapshotHistory(kind)}</div></aside></div>`;
+    <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="attendance">새 기록 작성</button>` : `<button class="button button-primary" data-action="save-member-snapshot" data-kind="attendance">날짜 기록 저장</button>`}</div></div>
+    <div class="notice" style="margin-bottom:12px">딜 증감은 (현재 딜 − 이전 딜) × 1000으로 계산합니다. 이전 값은 가장 최근 저장된 기록에서 자동으로 가져옵니다. ▲▼로 순위를 바꾸고 ●로 행을 강조합니다.</div>
+    <section class="panel"><div class="panel-header"><h2>회명표 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span></div>
+    <div class="table-wrap"><table class="record-table"><thead><tr><th>순위</th><th>닉네임</th><th>명중</th><th>회피</th><th>소계</th><th>딜</th><th>덱</th><th>이전 명중</th><th>명중 증감</th><th>이전 회피</th><th>회피 증감</th><th>이전 소계</th><th>소계 증감</th><th>이전 딜</th><th>딜 증감</th></tr></thead>
+    <tbody>${rows.map((row, index) => {
+      const calc = attendanceCalc(row);
+      const input = (prop, type = "number") => `<input type="${type}" ${type === "number" ? 'step="any"' : ""} value="${escapeHtml(row[prop])}" data-att-row="${index}" data-att-prop="${prop}" ${dis}>`;
+      return `<tr class="${row.highlight ? "row-highlight" : ""}" data-att-tr="${index}">
+        <td>${rankControls("attendance", index, row, selected)}</td><td class="name-cell">${escapeHtml(row.name)}</td>
+        <td>${input("hit")}</td><td>${input("evade")}</td><td data-ao="sub">${fmt(calc.sub)}</td><td>${input("deal")}</td><td>${input("deck", "text")}</td>
+        <td class="muted">${fmt(row.prevHit)}</td><td data-ao="dHit">${deltaHtml(calc.dHit)}</td>
+        <td class="muted">${fmt(row.prevEvade)}</td><td data-ao="dEvade">${deltaHtml(calc.dEvade)}</td>
+        <td class="muted">${fmt(calc.prevSub)}</td><td data-ao="dSub">${deltaHtml(calc.dSub)}</td>
+        <td class="muted">${fmt(row.prevDeal)}</td><td data-ao="dDeal">${deltaHtml(calc.dDeal)}</td></tr>`;
+    }).join("")}</tbody></table></div></section>
+    ${recordHistory("attendance")}`;
+}
+
+function updateAttendanceRow(index) {
+  const row = state.drafts.attendance.rows[index];
+  const tr = pageContent.querySelector(`[data-att-tr="${index}"]`);
+  if (!row || !tr) return;
+  const calc = attendanceCalc(row);
+  tr.querySelector('[data-ao="sub"]').textContent = fmt(calc.sub);
+  tr.querySelector('[data-ao="dHit"]').innerHTML = deltaHtml(calc.dHit);
+  tr.querySelector('[data-ao="dEvade"]').innerHTML = deltaHtml(calc.dEvade);
+  tr.querySelector('[data-ao="dSub"]').innerHTML = deltaHtml(calc.dSub);
+  tr.querySelector('[data-ao="dDeal"]').innerHTML = deltaHtml(calc.dDeal);
+}
+
+/* ---------- 격추 ---------- */
+const KILL_CATS = [["pirate", "해적"], ["cat", "고양이"], ["wolf", "늑대"], ["food", "음식"]];
+const KILL_COLS = [...KILL_CATS.map(([, label]) => label), "지역평균", "균격기준"];
+const STRIKE_TIERS = [["o180", "보템", 180], ["o140", "파템", 140], ["o120", "초템", 120]];
+const emptyKill = (base = "") => ({ pirate: 0, cat: 0, wolf: 0, food: 0, base });
+
+function normalizeKill(value, fallbackBase = "") {
+  const base = value?.base === "" || value?.base == null ? fallbackBase : number(value.base);
+  return { pirate: number(value?.pirate), cat: number(value?.cat), wolf: number(value?.wolf), food: number(value?.food), base };
+}
+
+function normalizeKillData(payload) {
+  if (Array.isArray(payload?.rows)) {
+    return {
+      server: normalizeKill(payload.server),
+      rows: payload.rows.map(row => ({ id: String(row.id || makeId()), name: String(row.name || ""), highlight: Boolean(row.highlight), p: normalizeKill(row.p) }))
+    };
+  }
+  return {
+    server: emptyKill(),
+    rows: (payload?.entries || []).map(entry => ({ id: String(entry.id || makeId()), name: String(entry.name || ""), highlight: false, p: normalizeKill({ base: number(entry.value) }) }))
+  };
+}
+
+function initKillsDraft() {
+  const draft = state.drafts.kills;
+  if (draft._ready) return;
+  const latest = state.snapshots.kills[0];
+  const previous = latest ? normalizeKillData(latest.payload) : { server: emptyKill(), rows: [] };
+  draft.server = previous.server;
+  draft.rows = state.members.map(member => {
+    const prev = previous.rows.find(row => row.id === member.id || row.name === member.name);
+    return { id: member.id, name: member.name, highlight: prev ? prev.highlight : false, p: prev ? prev.p : emptyKill(number(member.profileKills)) };
+  });
+  draft._ready = true;
+}
+
+const killAvg = value => KILL_CATS.reduce((sum, [key]) => sum + number(value[key]), 0) / KILL_CATS.length;
+const killBase = value => value.base === "" || value.base == null ? killAvg(value) : number(value.base);
+const killCols = value => [...KILL_CATS.map(([key]) => number(value[key])), killAvg(value), killBase(value)];
+
+function killCalc(row, server) {
+  const profile = killCols(row.p);
+  const serverCols = killCols(server);
+  return { profile, server: serverCols, total: profile.map((value, index) => value + serverCols[index]), strike: killBase(row.p) - killBase(server) };
+}
+
+function killRanks(rows, server) {
+  const totals = rows.map(row => killCalc(row, server).total[5]);
+  return totals.map(value => 1 + totals.filter(other => other > value).length);
+}
+
+const markHtml = (score, threshold) => score >= threshold ? `<span class="mark-o">O</span>` : `<span class="mark-x">X</span>`;
+
+function renderKills() {
+  const selected = getSnapshot("kills", state.historySelection.kills);
+  if (!selected) initKillsDraft();
+  const data = selected ? normalizeKillData(selected.payload) : state.drafts.kills;
+  const { rows, server } = data;
+  const date = selected?.date || state.drafts.kills._date || dateToday();
+  const dis = selected ? "disabled" : "";
+  const ranks = killRanks(rows, server);
+  const killInput = (value, attrs) => `<input type="number" step="any" value="${escapeHtml(value)}" ${attrs} ${dis}>`;
+  pageContent.innerHTML = `
+    <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="kills">새 기록 작성</button>` : `<button class="button button-primary" data-action="save-member-snapshot" data-kind="kills">날짜 기록 저장</button>`}</div></div>
+    <div class="notice" style="margin-bottom:12px">지역평균은 해적·고양이·늑대·음식의 평균입니다. 균격기준을 비워 두면 지역평균을 사용하고, 소계는 프로필 + 서버입니다. 순위는 소계 균격기준 순으로 자동 계산됩니다.</div>
+    <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>서버 격추 (전 길드원 공통)</h2></div><div class="panel-body"><div class="server-kill-grid">
+      ${KILL_CATS.map(([key, label]) => `<label class="field-label">${label}${killInput(server[key], `data-kill-server="${key}"`)}</label>`).join("")}
+      <label class="field-label">균격기준${killInput(server.base, 'data-kill-server="base" placeholder="자동"')}</label></div></div></section>
+    <section class="panel"><div class="panel-header"><h2>격추점 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span></div>
+    <div class="table-wrap"><table class="record-table kills-table"><thead>
+      <tr><th rowspan="2">순위</th><th rowspan="2">닉네임</th><th colspan="6">프로필</th><th colspan="6">서버</th><th colspan="6">소계</th></tr>
+      <tr>${[0, 1, 2].map(() => KILL_COLS.map(label => `<th>${label}</th>`).join("")).join("")}</tr>
+    </thead><tbody>${rows.map((row, index) => {
+      const calc = killCalc(row, server);
+      return `<tr class="${row.highlight ? "row-highlight" : ""}" data-kill-tr="${index}">
+        <td>${selected ? `<span class="rank-no" data-ko="rank" data-i="${index}">${ranks[index]}</span>` : `<div class="rank-cell"><button class="mini-button ${row.highlight ? "active" : ""}" type="button" data-action="toggle-highlight" data-kind="kills" data-index="${index}" aria-label="행 강조" title="행 강조">●</button><span class="rank-no" data-ko="rank" data-i="${index}">${ranks[index]}</span></div>`}</td>
+        <td class="name-cell">${escapeHtml(row.name)}</td>
+        ${KILL_CATS.map(([key]) => `<td>${killInput(row.p[key], `data-kill-row="${index}" data-kill-prop="${key}"`)}</td>`).join("")}
+        <td data-ko="pavg" data-i="${index}">${fmt(calc.profile[4])}</td><td>${killInput(row.p.base, `data-kill-row="${index}" data-kill-prop="base" placeholder="자동"`)}</td>
+        ${calc.server.map((value, col) => `<td class="muted" data-ko="s${col}" data-i="${index}">${fmt(value)}</td>`).join("")}
+        ${calc.total.map((value, col) => `<td class="score-cell" data-ko="t${col}" data-i="${index}">${fmt(value)}</td>`).join("")}</tr>`;
+    }).join("")}</tbody></table></div></section>
+    <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>일격 분배표</h2><span class="muted">일격 점수 = 프로필 균격기준 − 서버 균격기준 · 기준 이상이면 O</span></div>
+    <div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>일격 점수</th>${STRIKE_TIERS.map(([, label, need]) => `<th>${label} ${need}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((row, index) => {
+      const strike = killCalc(row, server).strike;
+      return `<tr class="${row.highlight ? "row-highlight" : ""}"><td class="name-cell">${escapeHtml(row.name)}</td><td class="score-cell" data-ko="strike" data-i="${index}">${fmt(strike)}</td>${STRIKE_TIERS.map(([key, , need]) => `<td class="mark-cell" data-ko="${key}" data-i="${index}">${markHtml(strike, need)}</td>`).join("")}</tr>`;
+    }).join("")}</tbody></table></div></section>
+    ${recordHistory("kills")}`;
+}
+
+function updateKillsOutputs() {
+  const { rows, server } = state.drafts.kills;
+  const ranks = killRanks(rows, server);
+  const set = (key, index, html) => { const el = pageContent.querySelector(`[data-ko="${key}"][data-i="${index}"]`); if (el) el.innerHTML = html; };
+  rows.forEach((row, index) => {
+    const calc = killCalc(row, server);
+    set("rank", index, ranks[index]);
+    set("pavg", index, fmt(calc.profile[4]));
+    calc.server.forEach((value, col) => set(`s${col}`, index, fmt(value)));
+    calc.total.forEach((value, col) => set(`t${col}`, index, fmt(value)));
+    set("strike", index, fmt(calc.strike));
+    STRIKE_TIERS.forEach(([key, , need]) => set(key, index, markHtml(calc.strike, need)));
+  });
+}
+
+/* ---------- 타길드 격전지 기록 ---------- */
+const RIVAL_BOSSES = Array.from({ length: 10 }, (_, index) => index + 1);
+const newRivalMember = () => ({ id: makeId(), name: "", scores: {} });
+const newRivalGuild = () => ({ id: makeId(), name: "", members: [newRivalMember()] });
+const rivalScore = (member, boss) => number(member.scores?.[boss]);
+const rivalGuildBoss = (guild, boss) => guild.members.reduce((sum, member) => sum + rivalScore(member, boss), 0);
+const rivalMemberTotal = member => RIVAL_BOSSES.reduce((sum, boss) => sum + rivalScore(member, boss), 0);
+const rivalGuildTotal = guild => RIVAL_BOSSES.reduce((sum, boss) => sum + rivalGuildBoss(guild, boss), 0);
+
+function ensureRivalDraft() {
+  if (!state.rivalDraft) state.rivalDraft = { date: dateToday(), title: "", guilds: [newRivalGuild()] };
+}
+
+function renderRivals() {
+  ensureRivalDraft();
+  const selected = getSnapshot("rivals", state.historySelection.rivals);
+  const data = selected ? selected.payload : state.rivalDraft;
+  const guilds = data.guilds || [];
+  const dis = selected ? "disabled" : "";
+  const bossHead = RIVAL_BOSSES.map(boss => `<th>B${boss}</th>`).join("");
+  pageContent.innerHTML = `
+    <div class="toolbar"><div class="toolbar-left"><label class="field-label">균격 날짜<input class="date-input" type="date" data-rival-field="date" value="${escapeHtml(data.date || dateToday())}" ${dis}></label><label class="field-label" style="min-width:190px">제목<input type="text" data-rival-field="title" value="${escapeHtml(data.title || "")}" placeholder="예: 12월 5일 균격" ${dis}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="rivals">새 기록 작성</button>` : `<button class="button button-secondary" data-action="add-rival-guild">＋ 길드 추가</button><button class="button button-primary" data-action="save-rivals">기록 저장</button>`}</div></div>
+    ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
+    <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>보스별 길드 점수 요약</h2><span class="chip">${guilds.length}개 길드</span></div>
+      <div class="table-wrap"><table class="record-table"><thead><tr><th>길드</th><th>인원</th>${bossHead}<th>합계</th></tr></thead><tbody>
+      ${guilds.map((guild, gi) => `<tr><td class="name-cell">${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="muted">${guild.members.length}명</td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}<td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td></tr>`).join("")}
+      </tbody></table></div></section>
+    ${guilds.map((guild, gi) => `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2><input type="text" class="guild-name-input" value="${escapeHtml(guild.name)}" placeholder="길드명" data-rival-guild="${gi}" data-rival-prop="name" aria-label="길드명" ${dis}></h2>${selected ? "" : `<div class="toolbar-right"><button class="button button-secondary button-small" data-action="add-rival-member" data-guild="${gi}">＋ 닉네임 추가</button><button class="button button-danger button-small" data-action="remove-rival-guild" data-guild="${gi}">길드 삭제</button></div>`}</div>
+      <div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th>${bossHead}<th>합계</th>${selected ? "" : "<th>제외</th>"}</tr></thead><tbody>
+      ${guild.members.map((member, mi) => `<tr><td><input type="text" value="${escapeHtml(member.name)}" placeholder="닉네임" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-prop="name" ${dis}></td>${RIVAL_BOSSES.map(boss => `<td><input type="number" min="0" step="any" value="${rivalScore(member, boss) || ""}" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-boss="${boss}" aria-label="${escapeHtml(member.name)} B${boss} 점수" ${dis}></td>`).join("")}<td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td>${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-rival-member" data-guild="${gi}" data-member="${mi}" aria-label="길드원 제외">×</button></td>`}</tr>`).join("")}
+      <tr class="summary-total"><th>길드 합계</th>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}<td class="score-cell" data-ro="gt:${gi}">${formatNumber(rivalGuildTotal(guild))}</td>${selected ? "" : "<td></td>"}</tr>
+      </tbody></table></div></section>`).join("")}
+    ${recordHistory("rivals")}`;
+}
+
+function updateRivalOutputs() {
+  const guilds = state.rivalDraft.guilds;
+  pageContent.querySelectorAll("[data-ro]").forEach(el => {
+    const [type, gi, extra] = el.dataset.ro.split(":");
+    const guild = guilds[Number(gi)];
+    if (!guild) return;
+    if (type === "gb") el.textContent = formatNumber(rivalGuildBoss(guild, Number(extra)));
+    if (type === "gt") el.textContent = formatNumber(rivalGuildTotal(guild));
+    if (type === "mt") el.textContent = formatNumber(rivalMemberTotal(guild.members[Number(extra)]));
+  });
 }
 
 function ensureRewardDraft() {
@@ -357,7 +583,7 @@ function renderRewards() {
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">행사 날짜<input class="date-input" type="date" data-reward-field="date" value="${escapeHtml(rewardSet?.date || draft.date)}" ${selected ? "disabled" : ""}></label><label class="field-label" style="min-width:190px">이벤트명<input type="text" data-reward-field="title" value="${escapeHtml(rewardSet?.title || draft.title)}" placeholder="예: 길드 레이드 보상" ${selected ? "disabled" : ""}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="rewards">새 분배 작성</button>` : `<button class="button button-secondary" data-action="add-reward">＋ 보상 항목</button><button class="button button-primary" data-action="save-rewards">분배 기록 저장</button>`}</div></div>
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
     <div class="split-layout"><section class="panel"><div class="panel-header"><h2>보상 항목</h2><span class="chip">${rewards.length}종</span></div><div class="panel-body"><div class="reward-items">${rewards.map((reward, index) => `<div class="reward-line"><input type="text" data-reward-index="${index}" data-reward-prop="name" value="${escapeHtml(reward.name)}" placeholder="보상명" ${selected ? "disabled" : ""}><input type="number" min="0" data-reward-index="${index}" data-reward-prop="quantity" value="${number(reward.quantity)}" aria-label="수량" ${selected ? "disabled" : ""}>${selected ? "" : `<button class="button button-danger button-small" data-action="remove-reward" data-index="${index}" aria-label="보상 삭제">×</button>`}</div>`).join("")}</div></div></section>
-    <section class="panel"><div class="panel-header"><h2>길드원별 분배 수량</h2><span class="muted">항목별 분배량</span></div><div class="table-wrap"><table class="allocation-grid"><thead><tr><th>이름</th>${rewards.map(reward => `<th>${escapeHtml(reward.name || "보상")}</th>`).join("")}</tr></thead><tbody>${members.map(member => `<tr><td class="name-cell">${escapeHtml(member.name)}</td>${rewards.map((reward, index) => `<td><input type="number" min="0" step="any" data-allocation-member="${escapeHtml(member.id)}" data-allocation-index="${index}" value="${number(allocations?.[member.id]?.[index])}" ${selected ? "disabled" : ""}></td>`).join("")}</tr>`).join("")}</tbody></table></div></section></div>
+    <section class="panel"><div class="panel-header"><h2>길드원별 분배 수량</h2><span class="muted">항목별 분배량</span></div><div class="table-wrap"><table class="allocation-grid"><thead><tr><th>닉네임</th>${rewards.map(reward => `<th>${escapeHtml(reward.name || "보상")}</th>`).join("")}</tr></thead><tbody>${members.map(member => `<tr><td class="name-cell">${escapeHtml(member.name)}</td>${rewards.map((reward, index) => `<td><input type="number" min="0" step="any" data-allocation-member="${escapeHtml(member.id)}" data-allocation-index="${index}" value="${number(allocations?.[member.id]?.[index])}" ${selected ? "disabled" : ""}></td>`).join("")}</tr>`).join("")}</tbody></table></div></section></div>
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h3>이전 이벤트 분배</h3></div><div class="panel-body">${snapshotHistory("rewards")}</div></section>`;
 }
 
@@ -374,7 +600,7 @@ function renderLottery() {
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">추첨 날짜<input class="date-input" type="date" data-lottery-field="date" value="${escapeHtml(data.date || dateToday())}" ${disabled}></label><label class="field-label" style="min-width:190px">보스 / 회차명<input type="text" data-lottery-field="title" value="${escapeHtml(data.title || "")}" placeholder="예: 바나냥 통합 추첨" ${disabled}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="lottery">새 추첨 준비</button>` : `<button class="button button-secondary" data-action="add-lottery-reward">＋ 보상 추가</button><button class="button button-secondary" data-action="draw">추첨 실행</button><button class="button button-primary" data-action="divide-leftovers">잔여 보상 나누기</button><button class="button button-quiet" data-action="save-lottery">기록 저장</button>`}</div></div>
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
-    <div class="split-layout"><section class="panel"><div class="panel-header"><h2>길드원 추첨권</h2><span class="chip">총 ${data.members.reduce((sum, member) => sum + number(member.tickets), 0)}장</span></div><div class="table-wrap"><table><thead><tr><th>이름</th><th>추첨권</th></tr></thead><tbody>${data.members.map((member, index) => `<tr><td class="name-cell">${escapeHtml(member.name)}</td><td><input type="number" min="0" step="1" data-lottery-member="${index}" value="${number(member.tickets)}" ${disabled}></td></tr>`).join("")}</tbody></table></div></section>
+    <div class="split-layout"><section class="panel"><div class="panel-header"><h2>길드원 추첨권</h2><span class="chip">총 ${data.members.reduce((sum, member) => sum + number(member.tickets), 0)}장</span></div><div class="table-wrap"><table><thead><tr><th>닉네임</th><th>추첨권</th></tr></thead><tbody>${data.members.map((member, index) => `<tr><td class="name-cell">${escapeHtml(member.name)}</td><td><input type="number" min="0" step="1" data-lottery-member="${index}" value="${number(member.tickets)}" ${disabled}></td></tr>`).join("")}</tbody></table></div></section>
     <section class="panel"><div class="panel-header"><h2>보스별 보상</h2><span class="chip">${data.rewards.reduce((sum, item) => sum + number(item.quantity), 0)}개</span></div><div class="panel-body"><div class="reward-items">${data.rewards.map((reward, index) => `<div class="reward-line lottery-reward-line"><input type="text" data-lottery-reward="${index}" data-lottery-reward-prop="boss" value="${escapeHtml(reward.boss || "통합")}" placeholder="보스" aria-label="보스명" ${disabled}><input type="text" data-lottery-reward="${index}" data-lottery-reward-prop="name" value="${escapeHtml(reward.name)}" placeholder="보상명" ${disabled}><input type="number" min="0" step="1" data-lottery-reward="${index}" data-lottery-reward-prop="quantity" value="${number(reward.quantity)}" aria-label="수량" ${disabled}>${selected ? "" : `<button class="button button-danger button-small" data-action="remove-lottery-reward" data-index="${index}" aria-label="보상 삭제">×</button>`}</div>`).join("")}</div></div></section></div>
     <div class="split-layout" style="margin-top:14px"><section class="panel"><div class="panel-header"><h2>추첨 결과</h2><span class="muted">티켓 가중 · 당첨 시 티켓 1장 사용</span></div><div class="panel-body">${data.draws.length ? `<ol class="draw-log">${data.draws.map((draw, index) => `<li><span>${index + 1}. ${escapeHtml(draw.memberName)}</span><strong>${escapeHtml(draw.rewardName)}</strong></li>`).join("")}</ol>` : `<div class="empty-state">추첨을 실행하면 당첨 결과가 여기에 표시됩니다.</div>`}</div></section>
     <section class="panel"><div class="panel-header"><h2>잔여 보상 분배</h2></div><div class="panel-body">${data.leftovers?.length ? `<ul class="draw-log">${data.leftovers.map(item => `<li><span>${escapeHtml(item.memberName)}</span><strong>${escapeHtml(item.rewardName)} × ${item.quantity}</strong></li>`).join("")}</ul>` : `<div class="empty-state">추첨 후 남은 보상을 티켓 보유자에게 나눌 수 있습니다.</div>`}</div></section></div>
@@ -531,9 +757,9 @@ document.addEventListener("click", async event => {
       else state.historySelection[button.dataset.kind] = snapshot?.id || null;
       render();
     }
-    if (action === "snapshot-current") { state.historySelection[button.dataset.kind] = null; if (button.dataset.kind === "rewards") state.rewardDraft = null; if (button.dataset.kind === "lottery") state.lotteryDraft = null; render(); }
+    if (action === "snapshot-current") { state.historySelection[button.dataset.kind] = null; if (button.dataset.kind === "rewards") state.rewardDraft = null; if (button.dataset.kind === "lottery") state.lotteryDraft = null; if (button.dataset.kind === "rivals") state.rivalDraft = null; if (button.dataset.kind === "attendance" || button.dataset.kind === "kills") state.drafts[button.dataset.kind]._ready = false; render(); }
     if (action === "delete-history") {
-      await adminDelete(`/api/manager/snapshots/${button.dataset.id}`);
+      await adminDelete(`/api/manager/snapshots/${button.dataset.id}?kind=${state.page}`);
       await loadSnapshots(state.page);
       state.historySelection[state.page] = null;
       render(); showToast("기록을 삭제했습니다.");
@@ -541,9 +767,30 @@ document.addEventListener("click", async event => {
     if (action === "save-member-snapshot") {
       const kind = button.dataset.kind;
       const date = pageContent.querySelector('[data-field="record-date"]').value || dateToday();
-      const entries = state.members.map(member => ({ id: member.id, name: member.name, value: state.drafts[kind][member.id] ?? "" }));
-      await saveSnapshot(kind, `${kind === "attendance" ? "회명표" : "격추"} · ${date}`, { entries }, date);
-      state.drafts[kind]._ready = false; render(); showToast("날짜 기록을 저장했습니다.");
+      const draft = state.drafts[kind];
+      const payload = kind === "attendance" ? { version: 2, rows: draft.rows } : { version: 2, server: draft.server, rows: draft.rows };
+      await saveSnapshot(kind, `${kind === "attendance" ? "회명표" : "격추"} · ${date}`, payload, date);
+      draft._ready = false; delete draft._date; render(); showToast("날짜 기록을 저장했습니다.");
+    }
+    if (action === "move-row") {
+      const rows = state.drafts[button.dataset.kind].rows;
+      const from = Number(button.dataset.index);
+      const to = from + Number(button.dataset.dir);
+      if (to >= 0 && to < rows.length) { [rows[from], rows[to]] = [rows[to], rows[from]]; render(); }
+    }
+    if (action === "toggle-highlight") {
+      const row = state.drafts[button.dataset.kind].rows[Number(button.dataset.index)];
+      if (row) { row.highlight = !row.highlight; render(); }
+    }
+    if (action === "add-rival-guild") { state.rivalDraft.guilds.push(newRivalGuild()); renderRivals(); }
+    if (action === "remove-rival-guild") { state.rivalDraft.guilds.splice(Number(button.dataset.guild), 1); renderRivals(); }
+    if (action === "add-rival-member") { state.rivalDraft.guilds[Number(button.dataset.guild)].members.push(newRivalMember()); renderRivals(); }
+    if (action === "remove-rival-member") { state.rivalDraft.guilds[Number(button.dataset.guild)].members.splice(Number(button.dataset.member), 1); renderRivals(); }
+    if (action === "save-rivals") {
+      const date = state.rivalDraft.date || dateToday();
+      const payload = structuredClone(state.rivalDraft);
+      await saveSnapshot("rivals", state.rivalDraft.title.trim() || `타길드 균격 · ${date}`, payload, date);
+      state.rivalDraft = null; renderRivals(); showToast("타길드 격전지 기록을 저장했습니다.");
     }
     if (action === "add-reward") { state.rewardDraft.rewards.push({ id: makeId(), name: "", quantity: 1 }); renderRewards(); }
     if (action === "remove-reward") { state.rewardDraft.rewards.splice(Number(button.dataset.index), 1); renderRewards(); }
@@ -586,8 +833,33 @@ document.addEventListener("input", event => {
     state.strategyTimes[id][target.dataset.boss][target.dataset.time] = number(target.value);
     updateStrategyOutput(id);
   }
-  if (target.dataset.entryMember) {
-    state.drafts[state.page][target.dataset.entryMember] = target.value;
+  if (target.dataset.attRow !== undefined) {
+    const row = state.drafts.attendance.rows[Number(target.dataset.attRow)];
+    if (row) {
+      row[target.dataset.attProp] = target.dataset.attProp === "deck" ? target.value : number(target.value);
+      updateAttendanceRow(Number(target.dataset.attRow));
+    }
+  }
+  if (target.dataset.killRow !== undefined) {
+    const row = state.drafts.kills.rows[Number(target.dataset.killRow)];
+    if (row) {
+      row.p[target.dataset.killProp] = target.dataset.killProp === "base" && target.value === "" ? "" : number(target.value);
+      updateKillsOutputs();
+    }
+  }
+  if (target.dataset.killServer) {
+    state.drafts.kills.server[target.dataset.killServer] = target.dataset.killServer === "base" && target.value === "" ? "" : number(target.value);
+    updateKillsOutputs();
+  }
+  if (target.dataset.rivalField) state.rivalDraft[target.dataset.rivalField] = target.value;
+  if (target.dataset.rivalGuild !== undefined) {
+    const guild = state.rivalDraft.guilds[Number(target.dataset.rivalGuild)];
+    if (guild && target.dataset.rivalMember === undefined) guild[target.dataset.rivalProp] = target.value;
+    if (guild && target.dataset.rivalMember !== undefined) {
+      const member = guild.members[Number(target.dataset.rivalMember)];
+      if (target.dataset.rivalBoss) { member.scores[target.dataset.rivalBoss] = number(target.value); updateRivalOutputs(); }
+      else member[target.dataset.rivalProp] = target.value;
+    }
   }
   if (target.dataset.rewardField) state.rewardDraft[target.dataset.rewardField] = target.value;
   if (target.dataset.rewardIndex !== undefined) {

@@ -137,3 +137,18 @@ td input { width: 100%; height: 32px; font-size: 12px; }
 .footer-note { margin-top: 12px; color: #89948c; font-size: 10px; }
 @media (max-width: 1050px) { .app-shell { grid-template-columns: 215px minmax(0,1fr); } .workspace { padding-right: 22px; padding-left: 22px; } .metric-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .split-layout { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .app-shell { display: block; } .sidebar { position: sticky; z-index: 5; top: 0; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; } .brand, .nav-label, .sidebar-footer { display: none; } .main-nav { display: flex; overflow-x: auto; gap: 4px; } .nav-item { min-width: max-content; min-height: 36px; gap: 6px; padding: 0 9px; font-size: 10px; } .nav-icon { width: auto; font-size: 13px; } .topbar { height: 48px; justify-content: space-between; padding: 0 13px; } .mobile-brand { display: flex; } .topbar-meta { font-size: 9px; } .workspace { padding: 19px 12px 36px; } .page-heading { margin-bottom: 16px; } h1 { font-size: 21px; } .page-description { font-size: 11px; } .toolbar { align-items: flex-start; } .toolbar-left, .toolbar-right { width: 100%; } .date-input { width: 135px; } .metric-grid { gap: 7px; } .metric { padding: 10px; } .metric-value { font-size: 17px; } .panel-header, .panel-body { padding: 12px; } th, td { padding: 7px; } .history-row { gap: 7px; } .history-row .button { padding: 0 7px; } .lottery-reward-line { grid-template-columns: 68px minmax(80px, 1fr) 58px 30px; gap: 5px; } }
+.record-table th, .record-table td { white-space: nowrap; text-align: center; }
+.record-table td.name-cell { text-align: left; }
+.record-table input[type=number] { width: 84px; }
+.record-table input[type=text] { min-width: 96px; }
+.row-highlight td { background: #fff4c7; }
+.delta-up { color: #1d5fd1; font-weight: 700; }
+.delta-down { color: var(--red); font-weight: 700; }
+.mark-o { color: #1d5fd1; font-weight: 800; }
+.mark-x { color: var(--red); font-weight: 800; }
+.rank-cell { display: flex; align-items: center; gap: 3px; }
+.rank-no { min-width: 22px; font-weight: 750; }
+.mini-button { width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--muted); cursor: pointer; font-size: 10px; }
+.mini-button.active { background: #f2c94c; color: #6b4e00; border-color: #d9aa1c; }
+.server-kill-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
+.guild-name-input { font-size: 15px; font-weight: 750; min-width: 180px; }
