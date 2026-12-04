@@ -1,1 +1,55 @@
-# cathero
+# 뽀시뽀시 격전지 막타 분배 계산기
+
+Cloudflare Workers Static Assets와 D1을 사용하는 길드 계산기입니다. 길드원 수에 고정 제한이 없으며, 이름·프로필 점수·격전지 전용 격추 수를 추가하거나 삭제할 수 있습니다.
+
+## 로컬 실행
+
+```sh
+npm install
+npm run dev
+```
+
+## Cloudflare 배포
+
+1. Cloudflare 계정에 로그인합니다.
+
+```sh
+npx wrangler login
+```
+
+2. D1 데이터베이스를 만들고, 출력된 ID를 `wrangler.toml`의 `database_id`에 입력합니다.
+
+```sh
+npx wrangler d1 create cathero-guild
+```
+
+3. 테이블을 원격 데이터베이스에 만듭니다.
+
+```sh
+npx wrangler d1 execute cathero-guild --remote --file=./schema.sql
+```
+
+4. 길드원 정보를 저장할 관리자 키를 설정합니다. 명령 실행 후 터미널에서 충분히 긴 임의의 값을 입력합니다. 사이트에서 `길드원 정보 저장`을 처음 누르면 브라우저 대화상자가 표시됩니다. 같은 키를 입력해야 공용 저장소를 수정할 수 있습니다.
+
+```sh
+npx wrangler secret put ADMIN_TOKEN
+```
+
+5. 배포합니다.
+
+```sh
+npm run deploy
+```
+
+배포가 끝나면 Wrangler가 출력한 `workers.dev` 주소로 접속합니다. `길드원 정보 저장`을 누르면 구성원 목록과 서버 추가점수가 D1에 저장되어 사이트 방문자에게 공유됩니다. D1 연결이 끊긴 경우에는 현재 브라우저의 로컬 저장소에 저장됩니다.
+
+`npm run dev`는 로컬 테스트용 키 `local-dev-key`를 사용합니다. 입력한 키는 현재 탭 세션에서만 기억되며, 배포 환경에서는 Cloudflare Secret으로 설정한 관리자 키를 입력해야 합니다.
+
+## 계산 방식
+
+- 개인 가중치: `100 + 프로필 점수 + 격전지 전용 격추 + 서버 격추 추가점수`
+- 공격 비율: `개인 가중치 / 참여자 가중치 합계 × 안전계수`
+- 총 DPS: 참여자별 `1000 + (프로필 점수 + 전용 격추 + 서버 추가점수) × 10`의 합
+- 공격 시간: 선택한 보스 HP를 총 DPS로 나눈 값
+
+보스 HP는 바나냥 500,000, 루나 450,000, 루니 400,000, 루이 350,000으로 적용했습니다.
