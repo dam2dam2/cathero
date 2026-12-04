@@ -443,108 +443,108 @@ function updateAttendanceRow(index) {
 
 /* ---------- 격추 ---------- */
 const KILL_CATS = [["pirate", "해적"], ["cat", "고양이"], ["wolf", "늑대"], ["food", "음식"]];
-const KILL_COLS = [...KILL_CATS.map(([, label]) => label), "지역평균", "균격기준"];
-const STRIKE_TIERS = [["o180", "보템", 180], ["o140", "파템", 140], ["o120", "초템", 120]];
-const emptyKill = (base = "") => ({ pirate: 0, cat: 0, wolf: 0, food: 0, base });
+const defaultTiers = () => [{ label: "보템", need: 180 }, { label: "파템", need: 140 }, { label: "초템", need: 120 }];
 
-function normalizeKill(value, fallbackBase = "") {
-  const base = value?.base === "" || value?.base == null ? fallbackBase : number(value.base);
-  return { pirate: number(value?.pirate), cat: number(value?.cat), wolf: number(value?.wolf), food: number(value?.food), base };
+function normalizeKillRow(row) {
+  const p = row.p || {};
+  return {
+    id: String(row.id || makeId()), name: String(row.name || ""), highlight: Boolean(row.highlight),
+    p: { profile: number(p.profile ?? p.base), pirate: number(p.pirate), cat: number(p.cat), wolf: number(p.wolf), food: number(p.food) }
+  };
 }
 
 function normalizeKillData(payload) {
+  const tiers = Array.isArray(payload?.tiers) && payload.tiers.length === 3
+    ? payload.tiers.map((tier, index) => ({ label: defaultTiers()[index].label, need: number(tier.need) }))
+    : defaultTiers();
   if (Array.isArray(payload?.rows)) {
-    return {
-      server: normalizeKill(payload.server),
-      rows: payload.rows.map(row => ({ id: String(row.id || makeId()), name: String(row.name || ""), highlight: Boolean(row.highlight), p: normalizeKill(row.p) }))
-    };
+    const server = payload.server;
+    return { server: number(typeof server === "object" ? server?.base : server), tiers, rows: payload.rows.map(normalizeKillRow) };
   }
-  return {
-    server: emptyKill(),
-    rows: (payload?.entries || []).map(entry => ({ id: String(entry.id || makeId()), name: String(entry.name || ""), highlight: false, p: normalizeKill({ base: number(entry.value) }) }))
-  };
+  return { server: 0, tiers, rows: (payload?.entries || []).map(entry => normalizeKillRow({ id: entry.id, name: entry.name, p: { profile: entry.value } })) };
 }
 
 function initKillsDraft() {
   const draft = state.drafts.kills;
   if (draft._ready) return;
   const latest = state.snapshots.kills[0];
-  const previous = latest ? normalizeKillData(latest.payload) : { server: emptyKill(), rows: [] };
+  const previous = latest ? normalizeKillData(latest.payload) : { server: 0, tiers: defaultTiers(), rows: [] };
   draft.server = previous.server;
+  draft.tiers = previous.tiers;
   draft.rows = state.members.map(member => {
     const prev = previous.rows.find(row => row.id === member.id || row.name === member.name);
-    return { id: member.id, name: member.name, highlight: prev ? prev.highlight : false, p: prev ? prev.p : emptyKill(number(member.profileKills)) };
+    return normalizeKillRow({ id: member.id, name: member.name, highlight: prev?.highlight, p: prev ? prev.p : { profile: number(member.profileKills) } });
   });
   draft._ready = true;
 }
 
-const killAvg = value => KILL_CATS.reduce((sum, [key]) => sum + number(value[key]), 0) / KILL_CATS.length;
-const killBase = value => value.base === "" || value.base == null ? killAvg(value) : number(value.base);
-const killCols = value => [...KILL_CATS.map(([key]) => number(value[key])), killAvg(value), killBase(value)];
-
+// 소계 = 프로필 + 서버, 지역평균 = 해적·고양이·늑대·음식 평균, 균격기준 = 소계 + 지역평균
 function killCalc(row, server) {
-  const profile = killCols(row.p);
-  const serverCols = killCols(server);
-  return { profile, server: serverCols, total: profile.map((value, index) => value + serverCols[index]), strike: killBase(row.p) - killBase(server) };
+  const region = KILL_CATS.reduce((sum, [key]) => sum + row.p[key], 0) / KILL_CATS.length;
+  const sub = row.p.profile + server;
+  const base = sub + region;
+  return { sub, region, base, strike: base - server };
 }
 
 function killRanks(rows, server) {
-  const totals = rows.map(row => killCalc(row, server).total[5]);
-  return totals.map(value => 1 + totals.filter(other => other > value).length);
+  const bases = rows.map(row => killCalc(row, server).base);
+  return bases.map(value => 1 + bases.filter(other => other > value).length);
 }
 
-const markHtml = (score, threshold) => score >= threshold ? `<span class="mark-o">O</span>` : `<span class="mark-x">X</span>`;
+const markHtml = (score, need) => score >= need ? `<span class="mark-o">O</span>` : `<span class="mark-x">X</span>`;
 
 function renderKills() {
   const selected = getSnapshot("kills", state.historySelection.kills);
   if (!selected) initKillsDraft();
   const data = selected ? normalizeKillData(selected.payload) : state.drafts.kills;
-  const { rows, server } = data;
+  const { server, tiers } = data;
+  const rows = data.rows;
+  rows.sort((a, b) => killCalc(b, server).base - killCalc(a, server).base);
   const date = selected?.date || state.drafts.kills._date || dateToday();
   const dis = selected ? "disabled" : "";
   const ranks = killRanks(rows, server);
   const killInput = (value, attrs) => `<input type="number" step="any" value="${escapeHtml(value)}" ${attrs} ${dis}>`;
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="kills">새 기록 작성</button>` : `<button class="button button-primary" data-action="save-member-snapshot" data-kind="kills">날짜 기록 저장</button>`}</div></div>
-    <div class="notice" style="margin-bottom:12px">지역평균은 해적·고양이·늑대·음식의 평균입니다. 균격기준을 비워 두면 지역평균을 사용하고, 소계는 프로필 + 서버입니다. 순위는 소계 균격기준 순으로 자동 계산됩니다.</div>
-    <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>서버 격추 (전 길드원 공통)</h2></div><div class="panel-body"><div class="server-kill-grid">
-      ${KILL_CATS.map(([key, label]) => `<label class="field-label">${label}${killInput(server[key], `data-kill-server="${key}"`)}</label>`).join("")}
-      <label class="field-label">균격기준${killInput(server.base, 'data-kill-server="base" placeholder="자동"')}</label></div></div></section>
-    <section class="panel"><div class="panel-header"><h2>격추점 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span></div>
+    <div class="notice" style="margin-bottom:12px">소계 = 프로필 + 서버, 지역평균 = 해적·고양이·늑대·음식의 평균, 균격기준 = 소계 + 지역평균입니다. 순위는 균격기준 내림차순이며 정렬은 저장·새로고침·행 강조 시 갱신됩니다.</div>
+    <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>서버 격추 (전 길드원 공통)</h2></div><div class="panel-body"><div class="server-kill-grid"><label class="field-label">서버${killInput(server, 'data-kill-server="1"')}</label></div></div></section>
+    <section class="panel"><div class="panel-header"><h2>격추 기록 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span></div>
     <div class="table-wrap"><table class="record-table kills-table"><thead>
-      <tr><th rowspan="2">순위</th><th rowspan="2">닉네임</th><th colspan="6">프로필</th><th colspan="6">서버</th><th colspan="6">소계</th></tr>
-      <tr>${[0, 1, 2].map(() => KILL_COLS.map(label => `<th>${label}</th>`).join("")).join("")}</tr>
+      <tr><th rowspan="2">순위</th><th rowspan="2">닉네임</th><th colspan="9">격추점</th></tr>
+      <tr><th>프로필</th><th>서버</th><th>소계</th><th>해적</th><th>고양이</th><th>늑대</th><th>음식</th><th>지역평균</th><th>균격기준</th></tr>
     </thead><tbody>${rows.map((row, index) => {
       const calc = killCalc(row, server);
       return `<tr class="${row.highlight ? "row-highlight" : ""}" data-kill-tr="${index}">
         <td>${selected ? `<span class="rank-no" data-ko="rank" data-i="${index}">${ranks[index]}</span>` : `<div class="rank-cell"><button class="mini-button ${row.highlight ? "active" : ""}" type="button" data-action="toggle-highlight" data-kind="kills" data-index="${index}" aria-label="행 강조" title="행 강조">●</button><span class="rank-no" data-ko="rank" data-i="${index}">${ranks[index]}</span></div>`}</td>
         <td class="name-cell">${escapeHtml(row.name)}</td>
+        <td>${killInput(row.p.profile, `data-kill-row="${index}" data-kill-prop="profile"`)}</td>
+        <td class="muted" data-ko="server" data-i="${index}">${fmt(server)}</td>
+        <td class="score-cell" data-ko="sub" data-i="${index}">${fmt(calc.sub)}</td>
         ${KILL_CATS.map(([key]) => `<td>${killInput(row.p[key], `data-kill-row="${index}" data-kill-prop="${key}"`)}</td>`).join("")}
-        <td data-ko="pavg" data-i="${index}">${fmt(calc.profile[4])}</td><td>${killInput(row.p.base, `data-kill-row="${index}" data-kill-prop="base" placeholder="자동"`)}</td>
-        ${calc.server.map((value, col) => `<td class="muted" data-ko="s${col}" data-i="${index}">${fmt(value)}</td>`).join("")}
-        ${calc.total.map((value, col) => `<td class="score-cell" data-ko="t${col}" data-i="${index}">${fmt(value)}</td>`).join("")}</tr>`;
+        <td data-ko="region" data-i="${index}">${fmt(calc.region)}</td>
+        <td class="score-cell" data-ko="base" data-i="${index}"><strong>${fmt(calc.base)}</strong></td></tr>`;
     }).join("")}</tbody></table></div></section>
-    <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>일격 분배표</h2><span class="muted">일격 점수 = 프로필 균격기준 − 서버 균격기준 · 기준 이상이면 O</span></div>
-    <div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>일격 점수</th>${STRIKE_TIERS.map(([, label, need]) => `<th>${label} ${need}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map((row, index) => {
-      const strike = killCalc(row, server).strike;
-      return `<tr class="${row.highlight ? "row-highlight" : ""}"><td class="name-cell">${escapeHtml(row.name)}</td><td class="score-cell" data-ko="strike" data-i="${index}">${fmt(strike)}</td>${STRIKE_TIERS.map(([key, , need]) => `<td class="mark-cell" data-ko="${key}" data-i="${index}">${markHtml(strike, need)}</td>`).join("")}</tr>`;
+    <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>일격 분배표</h2><span class="muted">일격 점수 = 균격기준 − 서버 · 기준 숫자를 수정하면 O/X가 바뀝니다</span></div>
+    <div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>일격 점수</th>${tiers.map((tier, ti) => `<th>${tier.label} <input type="number" class="tier-input" step="any" value="${escapeHtml(tier.need)}" data-kill-tier="${ti}" aria-label="${tier.label} 기준" ${dis}></th>`).join("")}</tr></thead>
+    <tbody>${rows.map((row, index) => ({ row, index, strike: killCalc(row, server).strike })).sort((a, b) => b.strike - a.strike).map(({ row, index, strike }) => {
+      return `<tr class="${row.highlight ? "row-highlight" : ""}"><td class="name-cell">${escapeHtml(row.name)}</td><td class="score-cell" data-ko="strike" data-i="${index}">${fmt(strike)}</td>${tiers.map((tier, ti) => `<td class="mark-cell" data-ko="tier${ti}" data-i="${index}">${markHtml(strike, tier.need)}</td>`).join("")}</tr>`;
     }).join("")}</tbody></table></div></section>
     ${recordHistory("kills")}`;
 }
 
 function updateKillsOutputs() {
-  const { rows, server } = state.drafts.kills;
+  const { rows, server, tiers } = state.drafts.kills;
   const ranks = killRanks(rows, server);
   const set = (key, index, html) => { const el = pageContent.querySelector(`[data-ko="${key}"][data-i="${index}"]`); if (el) el.innerHTML = html; };
   rows.forEach((row, index) => {
     const calc = killCalc(row, server);
     set("rank", index, ranks[index]);
-    set("pavg", index, fmt(calc.profile[4]));
-    calc.server.forEach((value, col) => set(`s${col}`, index, fmt(value)));
-    calc.total.forEach((value, col) => set(`t${col}`, index, fmt(value)));
+    set("server", index, fmt(server));
+    set("sub", index, fmt(calc.sub));
+    set("region", index, fmt(calc.region));
+    set("base", index, `<strong>${fmt(calc.base)}</strong>`);
     set("strike", index, fmt(calc.strike));
-    STRIKE_TIERS.forEach(([key, , need]) => set(key, index, markHtml(calc.strike, need)));
+    tiers.forEach((tier, ti) => set(`tier${ti}`, index, markHtml(calc.strike, tier.need)));
   });
 }
 
@@ -796,7 +796,7 @@ document.addEventListener("click", async event => {
       const kind = button.dataset.kind;
       const date = pageContent.querySelector('[data-field="record-date"]').value || dateToday();
       const draft = state.drafts[kind];
-      const payload = kind === "attendance" ? { version: 2, rows: draft.rows } : { version: 2, server: draft.server, rows: draft.rows };
+      const payload = kind === "attendance" ? { version: 2, rows: draft.rows } : { version: 3, server: draft.server, tiers: draft.tiers, rows: draft.rows };
       await saveSnapshot(kind, `${kind === "attendance" ? "회명표" : "격추"} · ${date}`, payload, date);
       draft._ready = false; delete draft._date; render(); showToast("날짜 기록을 저장했습니다.");
     }
@@ -871,12 +871,16 @@ document.addEventListener("input", event => {
   if (target.dataset.killRow !== undefined) {
     const row = state.drafts.kills.rows[Number(target.dataset.killRow)];
     if (row) {
-      row.p[target.dataset.killProp] = target.dataset.killProp === "base" && target.value === "" ? "" : number(target.value);
+      row.p[target.dataset.killProp] = number(target.value);
       updateKillsOutputs();
     }
   }
   if (target.dataset.killServer) {
-    state.drafts.kills.server[target.dataset.killServer] = target.dataset.killServer === "base" && target.value === "" ? "" : number(target.value);
+    state.drafts.kills.server = number(target.value);
+    updateKillsOutputs();
+  }
+  if (target.dataset.killTier !== undefined) {
+    state.drafts.kills.tiers[Number(target.dataset.killTier)].need = number(target.value);
     updateKillsOutputs();
   }
   if (target.dataset.rivalField) state.rivalDraft[target.dataset.rivalField] = target.value;

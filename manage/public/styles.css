@@ -152,3 +152,5 @@ td input { width: 100%; height: 32px; font-size: 12px; }
 .mini-button.active { background: #f2c94c; color: #6b4e00; border-color: #d9aa1c; }
 .server-kill-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
 .guild-name-input { font-size: 15px; font-weight: 750; min-width: 180px; }
+
+.tier-input { width: 64px; margin-left: 4px; }
