@@ -110,6 +110,49 @@ async function loadStrategyDraft() {
   return true;
 }
 
+// 현재 전략표 실시간 공유: 변경 시 자동 저장, 주기적으로 다른 사람의 변경을 반영한다.
+let draftSaveTimer = null;
+let draftDirty = false;
+function scheduleDraftSave() {
+  draftDirty = true;
+  clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(flushDraftSave, 700);
+}
+async function flushDraftSave() {
+  if (!draftDirty) return;
+  draftDirty = false;
+  try {
+    await api("/api/manager/strategy-draft", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payload: { boss: state.strategyBoss, times: state.strategyTimes } })
+    });
+    state.draftUpdatedAt = new Date().toISOString();
+    const label = document.querySelector("#draft-status");
+    if (label) label.textContent = `실시간 공유 · 마지막 저장 ${formatKst(state.draftUpdatedAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+  } catch (error) {
+    draftDirty = true;
+    showToast("전략표 공유 저장 실패: " + error.message);
+  }
+}
+async function pollStrategyDraft() {
+  if (state.page !== "strategy" || state.strategyView || draftDirty) return;
+  const editing = document.activeElement?.closest?.("#page-content") && document.activeElement.matches("input, select, textarea");
+  if (editing) return;
+  try {
+    const [draft, config] = await Promise.all([api("/api/manager/strategy-draft"), api("/api/manager/settings")]);
+    if (draftDirty || state.strategyView) return;
+    const sameDraft = !draft?.payload || draft.updatedAt === state.draftUpdatedAt;
+    const members = config?.members?.map(normalizeMember);
+    const membersChanged = members && JSON.stringify(members) !== JSON.stringify(state.members);
+    if (sameDraft && !membersChanged) return;
+    if (membersChanged) state.members = members;
+    if (draft?.payload) await loadStrategyDraft();
+    renderStrategy();
+  } catch { /* 일시적인 네트워크 오류는 다음 주기에 재시도 */ }
+}
+setInterval(pollStrategyDraft, 3000);
+
 async function initialize() {
   document.querySelector("#today-label").textContent = new Date().toLocaleDateString("ko-KR", { timeZone: KST, year: "numeric", month: "long", day: "numeric" });
   try {
@@ -291,7 +334,7 @@ function renderStrategy() {
         <div class="boss-switch" role="group" aria-label="현재 보스">${Array.from({ length: 10 }, (_, index) => `<button class="boss-choice ${boss === index + 1 ? "active" : ""}" data-action="select-boss" data-boss="${index + 1}" type="button" ${viewing ? "disabled" : ""}>B${index + 1}</button>`).join("")}</div>
       </div>
       <div class="toolbar-right">
-        ${viewing ? `<button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button>` : `<button class="button button-secondary" data-action="add-member">＋ 참가자 추가</button><span class="import-time">${state.lastImportAt ? `마지막 불러옴 ${formatKst(state.lastImportAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "불러온 시각 없음"}</span><button class="button button-secondary" data-action="import-kills">↻ 격추 불러오기</button><button class="button button-secondary" data-action="save-settings">기본정보 저장</button><span class="import-time">${state.draftUpdatedAt ? `임시저장 ${formatKst(state.draftUpdatedAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "임시저장 없음"}</span><button class="button button-secondary" data-action="load-draft">⇣ 임시저장 불러오기</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-strategy">전략 기록 저장</button>`}
+        ${viewing ? `<button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button>` : `<button class="button button-secondary" data-action="add-member">＋ 참가자 추가</button><span class="import-time">${state.lastImportAt ? `마지막 불러옴 ${formatKst(state.lastImportAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "불러온 시각 없음"}</span><button class="button button-secondary" data-action="import-kills">↻ 격추 불러오기</button><button class="button button-secondary" data-action="save-settings">기본정보 저장</button><span class="import-time" id="draft-status">${state.draftUpdatedAt ? `실시간 공유 · 마지막 저장 ${formatKst(state.draftUpdatedAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "실시간 공유 중"}</span><button class="button button-primary" data-action="save-strategy">전략 기록 저장</button>`}
       </div>
     </div>
     ${viewing ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(state.strategyView.title)}</div>` : ""}
@@ -791,7 +834,7 @@ document.addEventListener("click", async event => {
       await copyText(absentSummaryText(state.strategyView));
       showToast("미참 결과를 복사했습니다.");
     }
-    if (action === "select-boss") { state.strategyBoss = Number(button.dataset.boss); renderStrategy(); }
+    if (action === "select-boss") { state.strategyBoss = Number(button.dataset.boss); renderStrategy(); scheduleDraftSave(); }
     if (action === "add-member") {
       state.members.push(normalizeMember({ id: makeId(), name: "새 참가자", totalMin: 20 }, state.members.length));
       renderStrategy();
@@ -801,26 +844,11 @@ document.addEventListener("click", async event => {
       state.members = state.members.filter(member => member.id !== memberId);
       delete state.strategyTimes[memberId];
       await saveSettings();
+      scheduleDraftSave();
       renderStrategy();
       showToast("참가자를 목록에서 제외하고 저장했습니다.");
     }
     if (action === "save-settings") await saveSettings();
-    if (action === "save-draft") {
-      await saveSettings();
-      await api("/api/manager/strategy-draft", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ payload: { boss: state.strategyBoss, times: state.strategyTimes } })
-      });
-      state.draftUpdatedAt = new Date().toISOString();
-      renderStrategy(); showToast("현재 전략표를 임시저장했습니다. 다른 사람도 불러와 이어서 수정할 수 있습니다.");
-    }
-    if (action === "load-draft") {
-      const config = await api("/api/manager/settings");
-      if (config?.members?.length) state.members = config.members.map(normalizeMember);
-      const found = await loadStrategyDraft();
-      renderStrategy(); showToast(found ? "임시저장된 전략표를 불러왔습니다." : "임시저장된 전략표가 없습니다.");
-    }
     if (action === "import-kills") await importKills();
     if (action === "save-strategy") {
       await saveSettings();
@@ -911,6 +939,7 @@ document.addEventListener("input", event => {
     state.strategyTimes[id][target.dataset.boss] ||= { min: 0, sec: 0 };
     state.strategyTimes[id][target.dataset.boss][target.dataset.time] = number(target.value);
     updateStrategyOutput(id);
+    scheduleDraftSave();
   }
   if (target.dataset.attRow !== undefined) {
     const row = state.drafts.attendance.rows[Number(target.dataset.attRow)];
