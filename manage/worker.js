@@ -14,6 +14,13 @@ async function ensureRivalsTable(env) {
     title TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
 }
 
+// 여러 사람이 함께 수정하는 현재 전략표 임시저장 (단일 행)
+async function ensureDraftTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS manager_strategy_draft (
+    id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+}
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: jsonHeaders });
 }
@@ -63,6 +70,26 @@ async function handleManagerApi(request, env, url) {
       VALUES (1, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(id) DO UPDATE SET members = excluded.members, updated_at = CURRENT_TIMESTAMP
     `).bind(JSON.stringify(body.members)).run();
+    return jsonResponse({ saved: true });
+  }
+
+  if (url.pathname === "/api/manager/strategy-draft" && request.method === "GET") {
+    await ensureDraftTable(env);
+    const row = await env.DB.prepare("SELECT payload, updated_at FROM manager_strategy_draft WHERE id = 1").first();
+    return jsonResponse(row ? { payload: JSON.parse(row.payload), updatedAt: row.updated_at } : null);
+  }
+
+  if (url.pathname === "/api/manager/strategy-draft" && request.method === "PUT") {
+    let body;
+    try { body = await request.json(); } catch { return jsonResponse({ error: "요청 JSON이 올바르지 않습니다." }, 400); }
+    if (!body.payload || typeof body.payload !== "object" || JSON.stringify(body.payload).length > 900000) {
+      return jsonResponse({ error: "임시저장 내용이 올바르지 않습니다." }, 400);
+    }
+    await ensureDraftTable(env);
+    await env.DB.prepare(`
+      INSERT INTO manager_strategy_draft (id, payload, updated_at) VALUES (1, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = CURRENT_TIMESTAMP
+    `).bind(JSON.stringify(body.payload)).run();
     return jsonResponse({ saved: true });
   }
 
