@@ -21,6 +21,13 @@ async function ensureDraftTable(env) {
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
 }
 
+const draftKinds = new Set(["attendance", "kills", "rewards", "lottery", "rivals"]);
+async function ensureDraftsTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS manager_drafts (
+    kind TEXT PRIMARY KEY, payload TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+}
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: jsonHeaders });
 }
@@ -86,11 +93,37 @@ async function handleManagerApi(request, env, url) {
       return jsonResponse({ error: "임시저장 내용이 올바르지 않습니다." }, 400);
     }
     await ensureDraftTable(env);
-    await env.DB.prepare(`
+    const saved = await env.DB.prepare(`
       INSERT INTO manager_strategy_draft (id, payload, updated_at) VALUES (1, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = CURRENT_TIMESTAMP
-    `).bind(JSON.stringify(body.payload)).run();
-    return jsonResponse({ saved: true });
+      RETURNING updated_at
+    `).bind(JSON.stringify(body.payload)).first();
+    return jsonResponse({ saved: true, updatedAt: saved?.updated_at });
+  }
+
+  // 페이지별 작성 중인 내용(공용 초안): 모든 사용자가 같은 내용을 보고 수정한다.
+  if (url.pathname === "/api/manager/drafts" && request.method === "GET") {
+    const kind = url.searchParams.get("kind");
+    if (!draftKinds.has(kind)) return jsonResponse({ error: "초안 종류가 올바르지 않습니다." }, 400);
+    await ensureDraftsTable(env);
+    const row = await env.DB.prepare("SELECT payload, updated_at FROM manager_drafts WHERE kind = ?").bind(kind).first();
+    return jsonResponse(row ? { payload: JSON.parse(row.payload), updatedAt: row.updated_at } : null);
+  }
+
+  if (url.pathname === "/api/manager/drafts" && request.method === "PUT") {
+    let body;
+    try { body = await request.json(); } catch { return jsonResponse({ error: "요청 JSON이 올바르지 않습니다." }, 400); }
+    if (!draftKinds.has(body.kind) || !body.payload || typeof body.payload !== "object" ||
+        JSON.stringify(body.payload).length > 900000) {
+      return jsonResponse({ error: "초안 내용이 올바르지 않습니다." }, 400);
+    }
+    await ensureDraftsTable(env);
+    const saved = await env.DB.prepare(`
+      INSERT INTO manager_drafts (kind, payload, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(kind) DO UPDATE SET payload = excluded.payload, updated_at = CURRENT_TIMESTAMP
+      RETURNING updated_at
+    `).bind(body.kind, JSON.stringify(body.payload)).first();
+    return jsonResponse({ saved: true, updatedAt: saved?.updated_at });
   }
 
   if (url.pathname === "/api/manager/guild-members" && request.method === "GET") {

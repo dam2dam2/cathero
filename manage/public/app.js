@@ -101,57 +101,81 @@ async function loadSnapshots(kind) {
   state.snapshots[kind] = await api(`/api/manager/snapshots?kind=${kind}`);
 }
 
-async function loadStrategyDraft() {
-  const draft = await api("/api/manager/strategy-draft");
-  if (!draft?.payload) return false;
-  state.strategyTimes = draft.payload.times || {};
-  state.strategyBoss = draft.payload.boss || 1;
-  state.draftUpdatedAt = draft.updatedAt || "";
+// ── 임시저장 (공용) ──
+// 임시저장 버튼을 누르면 현재 입력 중인 내용이 서버에 저장되고, 새로고침하면 누구나 같은 내용을 본다.
+const draftKinds = ["attendance", "kills", "rewards", "lottery", "rivals"];
+const sync = { saved: {} };
+function getDraft(kind) {
+  if (kind === "rewards") return state.rewardDraft;
+  if (kind === "lottery") return state.lotteryDraft;
+  if (kind === "rivals") return state.rivalDraft;
+  return state.drafts[kind];
+}
+function setDraft(kind, value) {
+  if (kind === "rewards") state.rewardDraft = value;
+  else if (kind === "lottery") state.lotteryDraft = value;
+  else if (kind === "rivals") state.rivalDraft = value;
+  else state.drafts[kind] = value || {};
+}
+const hasSavedDraft = kind => draftKinds.includes(kind) && Boolean(sync.saved[kind]) && sync.saved[kind] !== "{}";
+async function putDraft(kind, payload) {
+  return kind === "strategy"
+    ? api("/api/manager/strategy-draft", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ payload }) })
+    : api("/api/manager/drafts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, payload }) });
+}
+async function saveDraftNow() {
+  const page = state.page;
+  if (page === "strategy") {
+    if (state.strategyView) return showToast("이전 기록 열람 중에는 임시저장할 수 없습니다.");
+    await api("/api/manager/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ members: state.members }) });
+    await putDraft("strategy", { boss: state.strategyBoss, times: state.strategyTimes });
+  } else {
+    const draft = getDraft(page);
+    if (!draft || state.historySelection[page]) return showToast("이전 기록 열람 중에는 임시저장할 수 없습니다.");
+    await putDraft(page, draft);
+    sync.saved[page] = JSON.stringify(draft);
+  }
+  showToast("임시저장했습니다. 새로고침하면 모두 같은 내용을 볼 수 있습니다.");
+}
+// 기록으로 저장한 뒤에는 공용 임시저장을 비운다.
+async function clearDraft(kind) {
+  if (!draftKinds.includes(kind)) return;
+  sync.saved[kind] = "{}";
+  try { await putDraft(kind, {}); } catch { /* 다음 임시저장 때 덮어쓴다 */ }
+}
+async function loadDraftFor(kind) {
+  const draft = await api(kind === "strategy" ? "/api/manager/strategy-draft" : `/api/manager/drafts?kind=${kind}`);
+  if (!draft?.payload || (kind !== "strategy" && !Object.keys(draft.payload).length)) return false;
+  if (kind === "strategy") {
+    state.strategyTimes = draft.payload.times || {};
+    state.strategyBoss = draft.payload.boss || 1;
+  } else { setDraft(kind, draft.payload); sync.saved[kind] = JSON.stringify(draft.payload); }
   return true;
 }
 
-// 현재 전략표 실시간 공유: 변경 시 자동 저장, 주기적으로 다른 사람의 변경을 반영한다.
-let draftSaveTimer = null;
-let draftDirty = false;
-function scheduleDraftSave() {
-  draftDirty = true;
-  clearTimeout(draftSaveTimer);
-  draftSaveTimer = setTimeout(flushDraftSave, 700);
+// ── 페이지 위치 유지 (#page 또는 #page/current 또는 #page/<기록 id>) ──
+function writeRoute() {
+  const page = state.page;
+  let hash = `#${page}`;
+  if (page === "strategy") { if (state.strategyView) hash += `/${state.strategyView.id}`; }
+  else hash += `/${state.historySelection[page] || "current"}`;
+  if (location.hash !== hash) history.replaceState(null, "", hash);
 }
-async function flushDraftSave() {
-  if (!draftDirty) return;
-  draftDirty = false;
-  try {
-    await api("/api/manager/strategy-draft", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ payload: { boss: state.strategyBoss, times: state.strategyTimes } })
-    });
-    state.draftUpdatedAt = new Date().toISOString();
-    const label = document.querySelector("#draft-status");
-    if (label) label.textContent = `실시간 공유 · 마지막 저장 ${formatKst(state.draftUpdatedAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
-  } catch (error) {
-    draftDirty = true;
-    showToast("전략표 공유 저장 실패: " + error.message);
-  }
+function applyRoute() {
+  const [page, sel] = location.hash.slice(1).split("/");
+  if (!pages[page]) { writeRoute(); return render(); }
+  state.page = page;
+  state.strategyView = null;
+  if (page === "strategy") {
+    const snapshot = sel && getSnapshot("strategy", sel);
+    if (snapshot) { state.strategyView = snapshot; state.strategyBoss = snapshot.payload.boss || 1; }
+  } else if (sel === "current") state.historySelection[page] = null;
+  else if (sel && getSnapshot(page, sel)) state.historySelection[page] = getSnapshot(page, sel).id;
+  else state.historySelection[page] = hasSavedDraft(page) ? null : (state.snapshots[page][0]?.id || null);
+  document.querySelectorAll(".nav-item").forEach(button => button.classList.toggle("active", button.dataset.page === page));
+  render();
 }
-async function pollStrategyDraft() {
-  if (state.page !== "strategy" || state.strategyView || draftDirty) return;
-  const editing = document.activeElement?.closest?.("#page-content") && document.activeElement.matches("input, select, textarea");
-  if (editing) return;
-  try {
-    const [draft, config] = await Promise.all([api("/api/manager/strategy-draft"), api("/api/manager/settings")]);
-    if (draftDirty || state.strategyView) return;
-    const sameDraft = !draft?.payload || draft.updatedAt === state.draftUpdatedAt;
-    const members = config?.members?.map(normalizeMember);
-    const membersChanged = members && JSON.stringify(members) !== JSON.stringify(state.members);
-    if (sameDraft && !membersChanged) return;
-    if (membersChanged) state.members = members;
-    if (draft?.payload) await loadStrategyDraft();
-    renderStrategy();
-  } catch { /* 일시적인 네트워크 오류는 다음 주기에 재시도 */ }
-}
-setInterval(pollStrategyDraft, 3000);
+window.addEventListener("hashchange", applyRoute);
 
 async function initialize() {
   document.querySelector("#today-label").textContent = new Date().toLocaleDateString("ko-KR", { timeZone: KST, year: "numeric", month: "long", day: "numeric" });
@@ -164,9 +188,9 @@ async function initialize() {
       state.members = source.members.map((member, index) => normalizeMember({ ...member, id: `guild-${index}-${member.name}`, totalMin: 20 }, index));
     }
     await Promise.all(snapshotKinds.map(loadSnapshots));
-    await loadStrategyDraft();
+    await Promise.all(["strategy", ...draftKinds].map(kind => loadDraftFor(kind)));
     document.querySelector("#connection-status").textContent = "D1 연결됨";
-    render();
+    applyRoute();
   } catch (error) {
     document.querySelector("#connection-status").textContent = "연결 오류";
     pageContent.innerHTML = `<div class="panel empty-state">${escapeHtml(error.message)}<br><br>D1 스키마와 Cloudflare 설정을 확인하세요.</div>`;
@@ -178,13 +202,14 @@ function setPage(page) {
   state.page = page;
   state.strategyView = null;
   if (["attendance", "kills", "rewards", "lottery", "rivals"].includes(page) && !state.historySelection[page]) {
-    state.historySelection[page] = state.snapshots[page][0]?.id || null;
+    state.historySelection[page] = hasSavedDraft(page) ? null : (state.snapshots[page][0]?.id || null);
   }
   document.querySelectorAll(".nav-item").forEach(button => button.classList.toggle("active", button.dataset.page === page));
   render();
 }
 
 function render() {
+  writeRoute();
   const [eyebrow, title, description] = pages[state.page];
   document.querySelector("#page-eyebrow").textContent = eyebrow;
   document.querySelector("#page-title").textContent = title;
@@ -289,7 +314,7 @@ function renderStrategySummary(snapshot) {
   pageContent.innerHTML = `
     <div class="toolbar">
       <div class="toolbar-left"><span class="chip">${escapeHtml(snapshot.date)}</span><span class="muted">${escapeHtml(snapshot.title)}</span></div>
-      <div class="toolbar-right"><button class="button button-primary" data-action="copy-absent">미참자 결과 복사</button><button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button></div>
+      <div class="toolbar-right"><button class="button button-primary" data-action="copy-absent">미참자 결과 복사</button><button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button><button class="button button-primary" data-action="copy-history" data-kind="strategy">이 기록 불러와 새로 작성</button></div>
     </div>
     <div class="notice" style="margin-bottom:12px">이전 전략 기록 요약 · 보스별로 1초 이상 입력된 시간만 표시합니다.</div>
     <div class="metric-grid">
@@ -334,7 +359,7 @@ function renderStrategy() {
         <div class="boss-switch" role="group" aria-label="현재 보스">${Array.from({ length: 10 }, (_, index) => `<button class="boss-choice ${boss === index + 1 ? "active" : ""}" data-action="select-boss" data-boss="${index + 1}" type="button" ${viewing ? "disabled" : ""}>B${index + 1}</button>`).join("")}</div>
       </div>
       <div class="toolbar-right">
-        ${viewing ? `<button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button>` : `<button class="button button-secondary" data-action="add-member">＋ 참가자 추가</button><span class="import-time">${state.lastImportAt ? `마지막 불러옴 ${formatKst(state.lastImportAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "불러온 시각 없음"}</span><button class="button button-secondary" data-action="import-kills">↻ 격추 불러오기</button><button class="button button-secondary" data-action="save-settings">기본정보 저장</button><span class="import-time" id="draft-status">${state.draftUpdatedAt ? `실시간 공유 · 마지막 저장 ${formatKst(state.draftUpdatedAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "실시간 공유 중"}</span><button class="button button-primary" data-action="save-strategy">전략 기록 저장</button>`}
+        ${viewing ? `<button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button><button class="button button-primary" data-action="copy-history" data-kind="strategy">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-member">＋ 참가자 추가</button><span class="import-time">${state.lastImportAt ? `마지막 불러옴 ${formatKst(state.lastImportAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "불러온 시각 없음"}</span><button class="button button-secondary" data-action="import-kills">↻ 격추 불러오기</button><button class="button button-secondary" data-action="save-settings">기본정보 저장</button><span class="import-time" id="draft-status">임시저장 시 모두 같은 화면을 봅니다</span><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-strategy">전략 기록 저장</button>`}
       </div>
     </div>
     ${viewing ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(state.strategyView.title)}</div>` : ""}
@@ -472,7 +497,7 @@ function renderAttendance() {
   const date = selected?.date || state.drafts.attendance._date || dateToday();
   const dis = selected ? "disabled" : "";
   pageContent.innerHTML = `
-    <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="attendance">새 기록 작성</button>` : `<button class="button button-primary" data-action="save-member-snapshot" data-kind="attendance">날짜 기록 저장</button>`}</div></div>
+    <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="attendance">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="attendance">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-member-snapshot" data-kind="attendance">날짜 기록 저장</button>`}</div></div>
     <div class="notice" style="margin-bottom:12px">딜은 451AI처럼 숫자+단위로 입력합니다(A→B, Z→AA처럼 단위가 한 단계 오르면 1000배). 딜 증감은 이전 대비 배율로 표시합니다. (100AA → 1AB = ×10) 이전 값은 가장 최근 저장된 기록에서 자동으로 가져옵니다. ▲▼로 순위를 바꾸고 ●로 행을 강조합니다.</div>
     <section class="panel"><div class="panel-header"><h2>회명표 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span></div>
     <div class="table-wrap"><table class="record-table"><thead><tr><th>순위</th><th>닉네임</th><th>명중</th><th>회피</th><th>소계</th><th>딜</th><th>덱</th><th>이전 명중</th><th>명중 증감</th><th>이전 회피</th><th>회피 증감</th><th>이전 소계</th><th>소계 증감</th><th>이전 딜</th><th>딜 증감</th></tr></thead>
@@ -566,7 +591,7 @@ function renderKills() {
   const ranks = killRanks(rows, server);
   const killInput = (value, attrs) => `<input type="number" step="any" value="${escapeHtml(value)}" ${attrs} ${dis}>`;
   pageContent.innerHTML = `
-    <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="kills">새 기록 작성</button>` : `<button class="button button-primary" data-action="save-member-snapshot" data-kind="kills">날짜 기록 저장</button>`}</div></div>
+    <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="kills">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="kills">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-member-snapshot" data-kind="kills">날짜 기록 저장</button>`}</div></div>
     <div class="notice" style="margin-bottom:12px">소계 = 프로필 + 서버, 지역평균 = 해적·고양이·늑대·음식의 평균, 균격기준 = 소계 + 지역평균입니다. 순위는 균격기준 내림차순이며 정렬은 저장·새로고침·행 강조 시 갱신됩니다.</div>
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>서버 격추 (전 길드원 공통)</h2></div><div class="panel-body"><div class="server-kill-grid"><label class="field-label">서버${killInput(server, 'data-kill-server="1"')}</label></div></div></section>
     <section class="panel"><div class="panel-header"><h2>격추 기록 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span></div>
@@ -630,7 +655,7 @@ function renderRivals() {
   const dis = selected ? "disabled" : "";
   const bossHead = RIVAL_BOSSES.map(boss => `<th>B${boss}</th>`).join("");
   pageContent.innerHTML = `
-    <div class="toolbar"><div class="toolbar-left"><label class="field-label">균격 날짜<input class="date-input" type="date" data-rival-field="date" value="${escapeHtml(data.date || dateToday())}" ${dis}></label><label class="field-label" style="min-width:190px">제목<input type="text" data-rival-field="title" value="${escapeHtml(data.title || "")}" placeholder="예: 12월 5일 균격" ${dis}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="rivals">새 기록 작성</button>` : `<button class="button button-secondary" data-action="add-rival-guild">＋ 길드 추가</button><button class="button button-primary" data-action="save-rivals">기록 저장</button>`}</div></div>
+    <div class="toolbar"><div class="toolbar-left"><label class="field-label">균격 날짜<input class="date-input" type="date" data-rival-field="date" value="${escapeHtml(data.date || dateToday())}" ${dis}></label><label class="field-label" style="min-width:190px">제목<input type="text" data-rival-field="title" value="${escapeHtml(data.title || "")}" placeholder="예: 12월 5일 균격" ${dis}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="rivals">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="rivals">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-rival-guild">＋ 길드 추가</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-rivals">기록 저장</button>`}</div></div>
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>보스별 길드 점수 요약</h2><span class="muted">길드 아래에 닉네임별 보스 기록이 함께 표시됩니다</span><span class="chip">${guilds.length}개 길드</span></div>
       <div class="table-wrap"><table class="record-table"><thead><tr><th>길드</th><th>인원</th>${bossHead}<th>합계</th></tr></thead><tbody>
@@ -671,7 +696,7 @@ function renderRewards() {
   const allocations = rewardSet?.allocations || draft.allocations;
   const members = rewardSet?.members || state.members;
   pageContent.innerHTML = `
-    <div class="toolbar"><div class="toolbar-left"><label class="field-label">행사 날짜<input class="date-input" type="date" data-reward-field="date" value="${escapeHtml(rewardSet?.date || draft.date)}" ${selected ? "disabled" : ""}></label><label class="field-label" style="min-width:190px">이벤트명<input type="text" data-reward-field="title" value="${escapeHtml(rewardSet?.title || draft.title)}" placeholder="예: 길드 레이드 보상" ${selected ? "disabled" : ""}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="rewards">새 분배 작성</button>` : `<button class="button button-secondary" data-action="add-reward">＋ 보상 항목</button><button class="button button-primary" data-action="save-rewards">분배 기록 저장</button>`}</div></div>
+    <div class="toolbar"><div class="toolbar-left"><label class="field-label">행사 날짜<input class="date-input" type="date" data-reward-field="date" value="${escapeHtml(rewardSet?.date || draft.date)}" ${selected ? "disabled" : ""}></label><label class="field-label" style="min-width:190px">이벤트명<input type="text" data-reward-field="title" value="${escapeHtml(rewardSet?.title || draft.title)}" placeholder="예: 길드 레이드 보상" ${selected ? "disabled" : ""}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="rewards">새 분배 작성</button><button class="button button-primary" data-action="copy-history" data-kind="rewards">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-reward">＋ 보상 항목</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-rewards">분배 기록 저장</button>`}</div></div>
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
     <div class="split-layout"><section class="panel"><div class="panel-header"><h2>보상 항목</h2><span class="chip">${rewards.length}종</span></div><div class="panel-body"><div class="reward-items">${rewards.map((reward, index) => `<div class="reward-line"><input type="text" data-reward-index="${index}" data-reward-prop="name" value="${escapeHtml(reward.name)}" placeholder="보상명" ${selected ? "disabled" : ""}><input type="number" min="0" data-reward-index="${index}" data-reward-prop="quantity" value="${number(reward.quantity)}" aria-label="수량" ${selected ? "disabled" : ""}>${selected ? "" : `<button class="button button-danger button-small" data-action="remove-reward" data-index="${index}" aria-label="보상 삭제">×</button>`}</div>`).join("")}</div></div></section>
     <section class="panel"><div class="panel-header"><h2>길드원별 분배 수량</h2><span class="muted">항목별 분배량</span></div><div class="table-wrap"><table class="allocation-grid"><thead><tr><th>닉네임</th>${rewards.map(reward => `<th>${escapeHtml(reward.name || "보상")}</th>`).join("")}</tr></thead><tbody>${members.map(member => `<tr><td class="name-cell">${escapeHtml(member.name)}</td>${rewards.map((reward, index) => `<td><input type="number" min="0" step="any" data-allocation-member="${escapeHtml(member.id)}" data-allocation-index="${index}" value="${number(allocations?.[member.id]?.[index])}" ${selected ? "disabled" : ""}></td>`).join("")}</tr>`).join("")}</tbody></table></div></section></div>
@@ -689,7 +714,7 @@ function renderLottery() {
   const data = selected?.payload || draft;
   const disabled = selected ? "disabled" : "";
   pageContent.innerHTML = `
-    <div class="toolbar"><div class="toolbar-left"><label class="field-label">추첨 날짜<input class="date-input" type="date" data-lottery-field="date" value="${escapeHtml(data.date || dateToday())}" ${disabled}></label><label class="field-label" style="min-width:190px">보스 / 회차명<input type="text" data-lottery-field="title" value="${escapeHtml(data.title || "")}" placeholder="예: 바나냥 통합 추첨" ${disabled}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="lottery">새 추첨 준비</button>` : `<button class="button button-secondary" data-action="add-lottery-reward">＋ 보상 추가</button><button class="button button-secondary" data-action="draw">추첨 실행</button><button class="button button-primary" data-action="divide-leftovers">잔여 보상 나누기</button><button class="button button-quiet" data-action="save-lottery">기록 저장</button>`}</div></div>
+    <div class="toolbar"><div class="toolbar-left"><label class="field-label">추첨 날짜<input class="date-input" type="date" data-lottery-field="date" value="${escapeHtml(data.date || dateToday())}" ${disabled}></label><label class="field-label" style="min-width:190px">보스 / 회차명<input type="text" data-lottery-field="title" value="${escapeHtml(data.title || "")}" placeholder="예: 바나냥 통합 추첨" ${disabled}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="lottery">새 추첨 준비</button><button class="button button-primary" data-action="copy-history" data-kind="lottery">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-lottery-reward">＋ 보상 추가</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-secondary" data-action="draw">추첨 실행</button><button class="button button-primary" data-action="divide-leftovers">잔여 보상 나누기</button><button class="button button-quiet" data-action="save-lottery">기록 저장</button>`}</div></div>
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
     <div class="split-layout"><section class="panel"><div class="panel-header"><h2>길드원 추첨권</h2><span class="chip">총 ${data.members.reduce((sum, member) => sum + number(member.tickets), 0)}장</span></div><div class="table-wrap"><table><thead><tr><th>닉네임</th><th>추첨권</th></tr></thead><tbody>${data.members.map((member, index) => `<tr><td class="name-cell">${escapeHtml(member.name)}</td><td><input type="number" min="0" step="1" data-lottery-member="${index}" value="${number(member.tickets)}" ${disabled}></td></tr>`).join("")}</tbody></table></div></section>
     <section class="panel"><div class="panel-header"><h2>보스별 보상</h2><span class="chip">${data.rewards.reduce((sum, item) => sum + number(item.quantity), 0)}개</span></div><div class="panel-body"><div class="reward-items">${data.rewards.map((reward, index) => `<div class="reward-line lottery-reward-line"><input type="text" data-lottery-reward="${index}" data-lottery-reward-prop="boss" value="${escapeHtml(reward.boss || "통합")}" placeholder="보스" aria-label="보스명" ${disabled}><input type="text" data-lottery-reward="${index}" data-lottery-reward-prop="name" value="${escapeHtml(reward.name)}" placeholder="보상명" ${disabled}><input type="number" min="0" step="1" data-lottery-reward="${index}" data-lottery-reward-prop="quantity" value="${number(reward.quantity)}" aria-label="수량" ${disabled}>${selected ? "" : `<button class="button button-danger button-small" data-action="remove-lottery-reward" data-index="${index}" aria-label="보상 삭제">×</button>`}</div>`).join("")}</div></div></section></div>
@@ -767,6 +792,7 @@ async function saveSnapshot(kind, title, payload, date = dateToday()) {
   });
   await loadSnapshots(kind);
   state.historySelection[kind] = saved.id;
+  await clearDraft(kind);
 }
 
 function randomInteger(max) {
@@ -834,7 +860,7 @@ document.addEventListener("click", async event => {
       await copyText(absentSummaryText(state.strategyView));
       showToast("미참 결과를 복사했습니다.");
     }
-    if (action === "select-boss") { state.strategyBoss = Number(button.dataset.boss); renderStrategy(); scheduleDraftSave(); }
+    if (action === "select-boss") { state.strategyBoss = Number(button.dataset.boss); renderStrategy(); }
     if (action === "add-member") {
       state.members.push(normalizeMember({ id: makeId(), name: "새 참가자", totalMin: 20 }, state.members.length));
       renderStrategy();
@@ -844,11 +870,11 @@ document.addEventListener("click", async event => {
       state.members = state.members.filter(member => member.id !== memberId);
       delete state.strategyTimes[memberId];
       await saveSettings();
-      scheduleDraftSave();
       renderStrategy();
       showToast("참가자를 목록에서 제외하고 저장했습니다.");
     }
     if (action === "save-settings") await saveSettings();
+    if (action === "save-draft") await saveDraftNow();
     if (action === "import-kills") await importKills();
     if (action === "save-strategy") {
       await saveSettings();
@@ -863,6 +889,34 @@ document.addEventListener("click", async event => {
       if (snapshot?.kind === "strategy") { state.strategyView = snapshot; state.strategyBoss = snapshot.payload.boss || 1; }
       else state.historySelection[button.dataset.kind] = snapshot?.id || null;
       render();
+    }
+    if (action === "copy-history") {
+      const kind = button.dataset.kind;
+      const source = kind === "strategy" ? state.strategyView : getSnapshot(kind, state.historySelection[kind]);
+      if (!source) return;
+      if (kind === "strategy" && !window.confirm("현재 입력 중인 전략표를 이 기록의 내용으로 바꿉니다. 계속할까요?")) return;
+      const payload = structuredClone(source.payload);
+      if (kind === "strategy") {
+        state.strategyTimes = payload.times || {};
+        state.strategyBoss = payload.boss || 1;
+        state.strategyView = null;
+      } else {
+        if (kind === "attendance") {
+          const latest = state.snapshots.attendance[0] ? normalizeAttendanceRows(state.snapshots.attendance[0].payload) : [];
+          const rows = normalizeAttendanceRows(payload).map(row => {
+            const prev = latest.find(item => item.id === row.id || item.name === row.name);
+            return { ...row, prevHit: prev ? prev.hit : 0, prevEvade: prev ? prev.evade : 0, prevDeal: prev ? prev.deal : "" };
+          });
+          state.drafts.attendance = { rows, _ready: true, _date: dateToday() };
+        } else if (kind === "kills") {
+          state.drafts.kills = { ...normalizeKillData(payload), _ready: true, _date: dateToday() };
+        } else {
+          setDraft(kind, { ...payload, date: dateToday() });
+        }
+        state.historySelection[kind] = null;
+      }
+      render();
+      showToast("이전 기록을 불러왔습니다. 수정한 뒤 저장하면 새 기록으로 저장됩니다.");
     }
     if (action === "snapshot-current") { state.historySelection[button.dataset.kind] = null; if (button.dataset.kind === "rewards") state.rewardDraft = null; if (button.dataset.kind === "lottery") state.lotteryDraft = null; if (button.dataset.kind === "rivals") state.rivalDraft = null; if (button.dataset.kind === "attendance" || button.dataset.kind === "kills") state.drafts[button.dataset.kind]._ready = false; render(); }
     if (action === "delete-history") {
@@ -939,7 +993,6 @@ document.addEventListener("input", event => {
     state.strategyTimes[id][target.dataset.boss] ||= { min: 0, sec: 0 };
     state.strategyTimes[id][target.dataset.boss][target.dataset.time] = number(target.value);
     updateStrategyOutput(id);
-    scheduleDraftSave();
   }
   if (target.dataset.attRow !== undefined) {
     const row = state.drafts.attendance.rows[Number(target.dataset.attRow)];
