@@ -9,7 +9,7 @@ const pages = {
 const snapshotKinds = ["strategy", "attendance", "kills", "rewards", "lottery", "rivals"];
 const pageContent = document.querySelector("#page-content");
 const state = {
-  page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyView: null,
+  page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyView: null, strategySort: null,
   basicInfoOpen: false,
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
@@ -336,6 +336,20 @@ function renderStrategySummary(snapshot) {
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h3>이전 전략 기록</h3></div><div class="panel-body">${snapshotHistory("strategy")}</div></section>`;
 }
 
+// 남은시간 / 남은점수 열 정렬 (표시 순서만 바꾸며 참가자 순서는 유지)
+function sortHeader(key, label) {
+  const active = state.strategySort?.key === key;
+  const arrow = active ? (state.strategySort.dir === "asc" ? " ▲" : " ▼") : "";
+  return `<th><button type="button" class="sort-button ${active ? "active" : ""}" data-action="sort-strategy" data-key="${key}" title="클릭: 오름차순 → 내림차순 → 해제">${label}${arrow}</button></th>`;
+}
+function strategyOrder(metrics) {
+  const order = metrics.map((_, index) => index);
+  const sort = state.strategySort;
+  if (!sort) return order;
+  const sign = sort.dir === "asc" ? 1 : -1;
+  return order.sort((a, b) => sign * (metrics[a][sort.key] - metrics[b][sort.key]) || a - b);
+}
+
 function renderStrategy() {
   const viewing = Boolean(state.strategyView);
   if (viewing) {
@@ -382,8 +396,9 @@ function renderStrategy() {
     </details>
     <div class="panel">
       <div class="panel-header"><h2>전략표 · B${boss}</h2><span class="chip">${viewing ? "이전 기록" : "자동 계산"}</span></div>
-      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th><th class="active-boss-column">B${boss} 사용시간</th><th>사용시간</th><th>B${boss} 점수</th><th>남은시간 / 총시간</th><th>남은점수 / 총점수</th></tr></thead>
-      <tbody>${members.map((member, index) => {
+      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th><th class="active-boss-column">B${boss} 사용시간</th><th>사용시간</th><th>B${boss} 점수</th>${sortHeader("remain", "남은시간 / 총시간")}${sortHeader("remainScore", "남은점수 / 총점수")}</tr></thead>
+      <tbody>${strategyOrder(metrics).map(index => {
+        const member = members[index];
         const score = metrics[index];
         const disabled = viewing ? "disabled" : "";
         return `<tr data-strategy-row="${escapeHtml(member.id)}">
@@ -859,6 +874,11 @@ document.addEventListener("click", async event => {
     if (action === "copy-absent") {
       await copyText(absentSummaryText(state.strategyView));
       showToast("미참 결과를 복사했습니다.");
+    }
+    if (action === "sort-strategy") {
+      const key = button.dataset.key, cur = state.strategySort;
+      state.strategySort = !cur || cur.key !== key ? { key, dir: "asc" } : cur.dir === "asc" ? { key, dir: "desc" } : null;
+      renderStrategy();
     }
     if (action === "select-boss") { state.strategyBoss = Number(button.dataset.boss); renderStrategy(); }
     if (action === "add-member") {

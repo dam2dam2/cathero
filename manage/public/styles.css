@@ -157,3 +157,6 @@ td input { width: 100%; height: 32px; font-size: 12px; }
 .rival-guild-row td { background: var(--green-pale); font-weight: 700; }
 .rival-member-row td { color: var(--muted); font-size: 12px; }
 .rival-member-row td.name-cell { padding-left: 18px; font-weight: 500; }
+
+.sort-button { all: unset; cursor: pointer; font: inherit; color: inherit; white-space: nowrap; }
+.sort-button:hover, .sort-button.active { color: #1f6f43; }
