@@ -8,8 +8,16 @@ const pages = {
 };
 const snapshotKinds = ["strategy", "attendance", "kills", "rewards", "lottery", "rivals"];
 const pageContent = document.querySelector("#page-content");
+function loadStrategySort() {
+  try {
+    const raw = localStorage.getItem("cathero-manager-strategy-sort");
+    if (raw === null) return { key: "remain", dir: "desc" };
+    const v = JSON.parse(raw);
+    return v && ["remain", "remainScore"].includes(v.key) && ["asc", "desc"].includes(v.dir) ? v : null;
+  } catch { return { key: "remain", dir: "desc" }; }
+}
 const state = {
-  page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyView: null, strategySort: null,
+  page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyView: null, strategySort: loadStrategySort(),
   basicInfoOpen: false,
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
@@ -878,6 +886,7 @@ document.addEventListener("click", async event => {
     if (action === "sort-strategy") {
       const key = button.dataset.key, cur = state.strategySort;
       state.strategySort = !cur || cur.key !== key ? { key, dir: "asc" } : cur.dir === "asc" ? { key, dir: "desc" } : null;
+      localStorage.setItem("cathero-manager-strategy-sort", JSON.stringify(state.strategySort));
       renderStrategy();
     }
     if (action === "select-boss") { state.strategyBoss = Number(button.dataset.boss); renderStrategy(); }

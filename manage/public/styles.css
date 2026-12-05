@@ -89,8 +89,8 @@ input[type=number] { font-variant-numeric: tabular-nums; }
 .strategy-table { min-width: 1050px; }
 .strategy-table .boss-time-column, .strategy-table th.active-boss-column { background: #eff6f0; }
 .strategy-table td.active-boss-column { background: #f7fbf7; }
-.strategy-table .time-cell { min-width: 112px; }
-.strategy-table .time-cell input { width: 42px; }
+.strategy-table .time-cell { min-width: 140px; }
+.strategy-table .time-cell input { width: 58px; padding: 0 4px; text-align: center; }
 .strategy-summary-table { min-width: 760px; }
 .strategy-summary-table th { text-align: center; }
 .strategy-summary-table th:first-child, .strategy-summary-table td:first-child { position: sticky; left: 0; z-index: 2; background: #fff; }
