@@ -29,7 +29,7 @@ npx wrangler d1 create cathero-bbo
 npx wrangler d1 execute cathero-bbo --remote --file=./schema.sql
 ```
 
-4. 길드원 정보를 저장할 관리자 키를 설정합니다. 명령 실행 후 터미널에서 충분히 긴 임의의 값을 입력합니다. 사이트에서 `길드원 정보 저장`을 처음 누르면 브라우저 대화상자가 표시됩니다. 같은 키를 입력해야 공용 저장소를 수정할 수 있습니다.
+4. 격전지 막타 분배 계산기의 길드원 정보 저장은 누구나 관리자 키 없이 할 수 있습니다. 관리자 포털의 기록 삭제용 키만 아래 명령으로 설정합니다.
 
 ```sh
 npx wrangler secret put ADMIN_TOKEN
@@ -43,7 +43,7 @@ npm run deploy
 
 배포가 끝나면 Wrangler가 출력한 `workers.dev` 주소로 접속합니다. `길드원 정보 저장`을 누르면 구성원 목록과 서버 추가점수가 D1에 저장되어 사이트 방문자에게 공유됩니다. D1 연결이 끊긴 경우에는 현재 브라우저의 로컬 저장소에 저장됩니다.
 
-`npm run dev`는 로컬 테스트용 키 `local-dev-key`를 사용합니다. 입력한 키는 현재 탭 세션에서만 기억되며, 배포 환경에서는 Cloudflare Secret으로 설정한 관리자 키를 입력해야 합니다.
+`npm run dev`는 로컬 테스트용 키 `local-dev-key`를 사용합니다. 막타 분배 계산기 저장에는 키가 필요 없습니다.
 
 ## 관리자 포털 배포
 

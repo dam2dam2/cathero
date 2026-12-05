@@ -14,7 +14,6 @@ const initialMembers = [
 }));
 
 const storageKey = "cathero-guild-config-v1";
-const adminTokenKey = "cathero-admin-token";
 const bossNames = { 500000: "바나냥", 450000: "루나", 400000: "루니", 350000: "루이" };
 const state = {
   members: initialMembers,
@@ -237,43 +236,12 @@ async function saveMembers() {
   state.serverBonus = config.serverBonus;
   localStorage.setItem(storageKey, JSON.stringify(config));
 
-  let adminToken = sessionStorage.getItem(adminTokenKey);
-  if (!adminToken) {
-    adminToken = window.prompt("공용 저장을 위한 관리자 키를 입력하세요.");
-    if (adminToken === null) {
-      saveStatus.textContent = "브라우저에만 저장됨 · 공용 저장 취소";
-      saveStatus.dataset.state = "error";
-      showToast("공용 저장을 취소했습니다. 변경은 이 브라우저에 저장되었습니다.");
-      calculate();
-      return;
-    }
-    if (!adminToken.trim()) {
-      saveStatus.textContent = "브라우저에만 저장됨 · 관리자 키 필요";
-      saveStatus.dataset.state = "error";
-      showToast("공용 저장에는 관리자 키가 필요합니다.");
-      calculate();
-      return;
-    }
-    sessionStorage.setItem(adminTokenKey, adminToken);
-  }
-
   try {
     const response = await fetch("/api/guild", {
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Admin-Token": adminToken
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(config)
     });
-    if (response.status === 403) {
-      sessionStorage.removeItem(adminTokenKey);
-      saveStatus.textContent = "브라우저에만 저장됨 · 관리자 키 확인 필요";
-      saveStatus.dataset.state = "error";
-      showToast("관리자 키가 올바르지 않습니다. 다시 저장할 때 입력해 주세요.");
-      calculate();
-      return;
-    }
     if (!response.ok) throw new Error("공용 저장 실패");
     saveStatus.textContent = `공용 저장 완료 · ${new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`;
     saveStatus.dataset.state = "ok";
