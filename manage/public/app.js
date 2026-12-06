@@ -372,6 +372,7 @@ function renderStrategy() {
   const totalRemainTime = metrics.reduce((sum, item) => sum + item.remain, 0);
   const totalTime = metrics.reduce((sum, item) => sum + item.total, 0);
   const totalRemainScore = metrics.reduce((sum, item) => sum + item.remainScore, 0);
+  const totalScoreSum = metrics.reduce((sum, item) => sum + item.totalScore, 0);
   const bossScore = metrics.reduce((sum, item) => sum + item.currentScore, 0);
 
   pageContent.innerHTML = `
@@ -387,7 +388,7 @@ function renderStrategy() {
     ${viewing ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(state.strategyView.title)}</div>` : ""}
     <div class="metric-grid">
       <div class="metric"><div class="metric-label">길드 남은 시간 / 총 시간</div><div class="metric-value">${formatTime(totalRemainTime)} <span class="muted">/ ${formatTime(totalTime)}</span></div></div>
-      <div class="metric"><div class="metric-label">길드 남은 점수</div><div class="metric-value">${formatNumber(totalRemainScore)}</div></div>
+      <div class="metric"><div class="metric-label">길드 남은 점수</div><div class="metric-value">${formatNumber(totalRemainScore)} <span class="muted">/ ${formatNumber(totalScoreSum)}</span></div></div>
       <div class="metric"><div class="metric-label">B${boss} 예상 점수</div><div class="metric-value">${formatNumber(bossScore)}</div></div>
       <div class="metric"><div class="metric-label">참가자</div><div class="metric-value">${members.length}<span class="muted"> 명</span></div></div>
     </div>
@@ -761,7 +762,7 @@ function updateStrategyOutput(memberId) {
   const metrics = pageContent.querySelectorAll(".metric-value");
   if (metrics.length >= 4) {
     metrics[0].innerHTML = `${formatTime(scores.reduce((sum, item) => sum + item.remain, 0))} <span class="muted">/ ${formatTime(scores.reduce((sum, item) => sum + item.total, 0))}</span>`;
-    metrics[1].textContent = formatNumber(scores.reduce((sum, item) => sum + item.remainScore, 0));
+    metrics[1].innerHTML = `${formatNumber(scores.reduce((sum, item) => sum + item.remainScore, 0))} <span class="muted">/ ${formatNumber(scores.reduce((sum, item) => sum + item.totalScore, 0))}</span>`;
     metrics[2].textContent = formatNumber(scores.reduce((sum, item) => sum + item.currentScore, 0));
   }
 }
