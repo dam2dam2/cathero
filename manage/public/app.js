@@ -237,6 +237,7 @@ function snapshotHistory(kind) {
     <div class="history-row">
       <button class="history-button" data-action="open-history" data-kind="${kind}" data-id="${item.id}"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.date)} · 저장 ${formatKst(item.createdAt)}</small></button>
       <span class="chip">${escapeHtml(item.date)}</span>
+      <button class="button button-secondary button-small" data-action="rename-history" data-kind="${kind}" data-id="${item.id}" title="제목 수정">제목 수정</button>
       <button class="button button-danger button-small" data-action="delete-history" data-id="${item.id}" title="기록 삭제" aria-label="${escapeHtml(item.title)} 기록 삭제">삭제</button>
     </div>`).join("")}</div>`;
 }
@@ -910,7 +911,7 @@ document.addEventListener("click", async event => {
       await saveSettings();
       const date = pageContent.querySelector("#strategy-date").value || dateToday();
       const payload = { members: state.members, boss: state.strategyBoss, times: state.strategyTimes };
-      await saveSnapshot("strategy", `B${state.strategyBoss} 전략 · ${date}`, payload, date);
+      await saveSnapshot("strategy", date, payload, date);
       renderStrategy(); showToast("전략표를 날짜 기록으로 저장했습니다.");
     }
     if (action === "strategy-current") { state.strategyView = null; renderStrategy(); }
@@ -949,6 +950,17 @@ document.addEventListener("click", async event => {
       showToast("이전 기록을 불러왔습니다. 수정한 뒤 저장하면 새 기록으로 저장됩니다.");
     }
     if (action === "snapshot-current") { state.historySelection[button.dataset.kind] = null; if (button.dataset.kind === "rewards") state.rewardDraft = null; if (button.dataset.kind === "lottery") state.lotteryDraft = null; if (button.dataset.kind === "rivals") state.rivalDraft = null; if (button.dataset.kind === "attendance" || button.dataset.kind === "kills") state.drafts[button.dataset.kind]._ready = false; render(); }
+    if (action === "rename-history") {
+      const kind = button.dataset.kind, snap = getSnapshot(kind, button.dataset.id);
+      const next = prompt("기록 제목을 입력하세요.", snap?.title || "");
+      if (next === null) return;
+      const title = next.trim();
+      if (!title) { showToast("제목을 비울 수 없습니다."); return; }
+      await api(`/api/manager/snapshots/${button.dataset.id}?kind=${kind}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }) });
+      await loadSnapshots(kind);
+      if (kind === "strategy" && state.strategyView) state.strategyView = getSnapshot("strategy", state.strategyView.id) || state.strategyView;
+      render(); showToast("제목을 수정했습니다.");
+    }
     if (action === "delete-history") {
       await adminDelete(`/api/manager/snapshots/${button.dataset.id}?kind=${state.page}`);
       await loadSnapshots(state.page);

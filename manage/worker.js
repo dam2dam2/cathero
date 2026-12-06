@@ -178,6 +178,20 @@ async function handleManagerApi(request, env, url) {
     return jsonResponse({ saved: true, id: result.meta.last_row_id });
   }
 
+  if (url.pathname.startsWith("/api/manager/snapshots/") && request.method === "PATCH") {
+    const id = Number(url.pathname.split("/").at(-1));
+    if (!Number.isInteger(id) || id < 1) return jsonResponse({ error: "기록 ID가 올바르지 않습니다." }, 400);
+    const kind = url.searchParams.get("kind");
+    if (!snapshotKinds.has(kind)) return jsonResponse({ error: "기록 종류가 올바르지 않습니다." }, 400);
+    let body;
+    try { body = await request.json(); } catch { return jsonResponse({ error: "요청 JSON이 올바르지 않습니다." }, 400); }
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    if (!title || title.length > 120) return jsonResponse({ error: "제목은 1~120자로 입력해 주세요." }, 400);
+    if (kind === "rivals") await ensureRivalsTable(env);
+    await env.DB.prepare(`UPDATE ${tableFor(kind)} SET title = ? WHERE id = ? AND kind = ?`).bind(title, id, kind).run();
+    return jsonResponse({ updated: true });
+  }
+
   if (url.pathname.startsWith("/api/manager/snapshots/") && request.method === "DELETE") {
     const denied = await requireAdmin(request, env);
     if (denied) return denied;
