@@ -22,7 +22,7 @@ const state = {
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
   historySelection: {}, drafts: { attendance: {}, kills: {} },
-  draftUpdatedAt: "", rewardDraft: null, lotteryDraft: null, rivalDraft: null, toastTimer: null
+  draftUpdatedAt: "", rewardDraft: null, lotteryDraft: null, rivalDraft: null, toastTimer: null, rivalFolded: {}
 };
 
 const KST = "Asia/Seoul";
@@ -661,6 +661,8 @@ function updateKillsOutputs() {
 
 /* ---------- 타길드 격전지 기록 ---------- */
 const RIVAL_BOSSES = Array.from({ length: 10 }, (_, index) => index + 1);
+const rivalFolded = (guild, gi, scope) => Boolean(state.rivalFolded[`${scope}:${guild.id || `i${gi}`}`]);
+const rivalFoldButton = (guild, gi, scope) => `<button type="button" class="fold-button" data-action="toggle-rival-fold" data-scope="${scope}" data-key="${guild.id || `i${gi}`}" aria-expanded="${!rivalFolded(guild, gi, scope)}" title="접기/펼치기">${rivalFolded(guild, gi, scope) ? "▸" : "▾"}</button>`;
 const newRivalMember = () => ({ id: makeId(), name: "", scores: {} });
 const newRivalGuild = () => ({ id: makeId(), name: "", members: [newRivalMember()] });
 const rivalScore = (member, boss) => number(member.scores?.[boss]);
@@ -684,13 +686,13 @@ function renderRivals() {
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>보스별 길드 점수 요약</h2><span class="muted">길드 아래에 닉네임별 보스 기록이 함께 표시됩니다</span><span class="chip">${guilds.length}개 길드</span>${guilds.map((guild, gi) => `<span class="chip">${escapeHtml(guild.name || `길드 ${gi + 1}`)} ${guild.members.length}명</span>`).join("")}</div>
       <div class="table-wrap"><table class="record-table"><thead><tr><th>길드</th><th>합계</th>${bossHead}</tr></thead><tbody>
-      ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}</tr>${guild.members.map((member, mi) => `<tr class="rival-member-row"><td class="name-cell" data-ro="mn:${gi}:${mi}">↳ ${escapeHtml(member.name || "(닉네임 없음)")}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td>${RIVAL_BOSSES.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}</tr>`).join("")}`).join("")}
+      ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${rivalFoldButton(guild, gi, "s")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}</tr>${rivalFolded(guild, gi, "s") ? "" : guild.members.map((member, mi) => `<tr class="rival-member-row"><td class="name-cell" data-ro="mn:${gi}:${mi}">↳ ${escapeHtml(member.name || "(닉네임 없음)")}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td>${RIVAL_BOSSES.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}</tr>`).join("")}`).join("")}
       </tbody></table></div></section>
-    ${guilds.map((guild, gi) => `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2><input type="text" class="guild-name-input" value="${escapeHtml(guild.name)}" placeholder="길드명" data-rival-guild="${gi}" data-rival-prop="name" aria-label="길드명" ${dis}></h2><span class="chip">${guild.members.length}명</span>${selected ? "" : `<div class="toolbar-right"><button class="button button-secondary button-small" data-action="add-rival-member" data-guild="${gi}">＋ 닉네임 추가</button><button class="button button-danger button-small" data-action="remove-rival-guild" data-guild="${gi}">길드 삭제</button></div>`}</div>
-      <div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>합계</th>${bossHead}${selected ? "" : "<th>제외</th>"}</tr></thead><tbody>
+    ${guilds.map((guild, gi) => `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 style="display:flex;align-items:center;gap:6px">${rivalFoldButton(guild, gi, "i")}<input type="text" class="guild-name-input" value="${escapeHtml(guild.name)}" placeholder="길드명" data-rival-guild="${gi}" data-rival-prop="name" aria-label="길드명" ${dis}></h2><span class="chip">${guild.members.length}명</span>${rivalFolded(guild, gi, "i") ? `<span class="chip">합계 ${formatNumber(rivalGuildTotal(guild))}</span>` : ""}${selected ? "" : `<div class="toolbar-right"><button class="button button-secondary button-small" data-action="add-rival-member" data-guild="${gi}">＋ 닉네임 추가</button><button class="button button-danger button-small" data-action="remove-rival-guild" data-guild="${gi}">길드 삭제</button></div>`}</div>
+      ${rivalFolded(guild, gi, "i") ? "" : `<div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>합계</th>${bossHead}${selected ? "" : "<th>제외</th>"}</tr></thead><tbody>
       ${guild.members.map((member, mi) => `<tr><td><input type="text" value="${escapeHtml(member.name)}" placeholder="닉네임" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-prop="name" ${dis}></td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td>${RIVAL_BOSSES.map(boss => `<td><input type="number" min="0" step="any" value="${rivalScore(member, boss) || ""}" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-boss="${boss}" aria-label="${escapeHtml(member.name)} B${boss} 점수" ${dis}></td>`).join("")}${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-rival-member" data-guild="${gi}" data-member="${mi}" aria-label="길드원 제외">×</button></td>`}</tr>`).join("")}
       <tr class="summary-total"><th>길드 합계</th><td class="score-cell" data-ro="gt:${gi}">${formatNumber(rivalGuildTotal(guild))}</td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}${selected ? "" : "<td></td>"}</tr>
-      </tbody></table></div></section>`).join("")}
+      </tbody></table></div>`}</section>`).join("")}
     ${recordHistory("rivals")}`;
 }
 
@@ -984,6 +986,11 @@ document.addEventListener("click", async event => {
     if (action === "toggle-highlight") {
       const row = state.drafts[button.dataset.kind].rows[Number(button.dataset.index)];
       if (row) { row.highlight = !row.highlight; render(); }
+    }
+    if (action === "toggle-rival-fold") {
+      const k = `${button.dataset.scope}:${button.dataset.key}`;
+      if (state.rivalFolded[k]) delete state.rivalFolded[k]; else state.rivalFolded[k] = true;
+      renderRivals();
     }
     if (action === "add-rival-guild") { state.rivalDraft.guilds.push(newRivalGuild()); renderRivals(); }
     if (action === "remove-rival-guild") { state.rivalDraft.guilds.splice(Number(button.dataset.guild), 1); renderRivals(); }
