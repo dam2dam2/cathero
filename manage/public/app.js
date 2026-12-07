@@ -413,7 +413,7 @@ function renderStrategy() {
     </details>
     <div class="panel">
       <div class="panel-header"><h2>전략표 · B${boss}</h2><span class="chip">${viewing ? "이전 기록" : "자동 계산"}</span></div>
-      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th><th class="active-boss-column">B${boss} 사용시간</th><th>B${boss} 오더대기</th><th>사용시간</th><th>B${boss} 점수</th>${sortHeader("remain", "남은시간 / 총시간")}${sortHeader("remainScore", "남은점수 / 총점수")}</tr></thead>
+      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th><th class="active-boss-column">B${boss} 사용시간</th><th>사용시간</th><th>B${boss} 점수</th>${sortHeader("remain", "남은시간 / 총시간")}${sortHeader("remainScore", "남은점수 / 총점수")}<th>B${boss} 오더대기</th></tr></thead>
       <tbody>${strategyOrder(metrics).map(index => {
         const member = members[index];
         const score = metrics[index];
@@ -425,8 +425,8 @@ function renderStrategy() {
             const time = (times[member.id] || {})[boss] || {};
             return `<td class="boss-time-column active-boss-column"><div class="time-cell"><input type="number" min="0" value="${number(time.min)}" data-member="${escapeHtml(member.id)}" data-time="min" data-boss="${boss}" aria-label="${escapeHtml(member.name)} B${boss} 분" ${disabled}><span>:</span><input type="number" min="0" max="59" value="${number(time.sec)}" data-member="${escapeHtml(member.id)}" data-time="sec" data-boss="${boss}" aria-label="${escapeHtml(member.name)} B${boss} 초" ${disabled}></div></td>`;
           })()}
-          <td class="standby-cell"><input type="checkbox" data-standby-member="${escapeHtml(member.id)}" data-boss="${boss}" ${times[member.id]?.[boss]?.standby ? "checked" : ""} aria-label="${escapeHtml(member.name)} B${boss} 오더대기" ${disabled}></td>
           <td data-output="used" class="muted">${formatTime(score.used)}</td><td data-output="currentScore" class="score-cell">${formatNumber(score.currentScore)}</td><td data-output="remainTime">${formatTime(score.remain)} / ${formatTime(score.total)}</td><td data-output="remainScore" class="score-cell">${formatNumber(score.remainScore)} / ${formatNumber(score.totalScore)}</td>
+          <td class="standby-cell"><input type="checkbox" data-standby-member="${escapeHtml(member.id)}" data-boss="${boss}" ${times[member.id]?.[boss]?.standby ? "checked" : ""} aria-label="${escapeHtml(member.name)} B${boss} 오더대기" ${disabled}></td>
         </tr>`;
       }).join("")}</tbody></table></div>
     </div>
