@@ -166,3 +166,8 @@ td input { width: 100%; height: 32px; font-size: 12px; }
 .strategy-table .standby-cell input { width: 18px; height: 18px; }
 .standby-badge { display: inline-block; padding: 1px 6px; border-radius: 999px; background: #fff3d6; color: #8a5a00; font-size: 10px; font-weight: 700; white-space: nowrap; }
 .strategy-table tr.standby-row td { background: #fffaf0; }
+.boss-choice-mob { margin-left: 6px; }
+.boss-choice-mob.active { border-color: #3a72b8; background: #e4eefb; color: #1f4f8a; }
+.strategy-summary-table th.mob-col { background: #dbe8f8; color: #1f4f8a; }
+.strategy-summary-table td.mob-col { background: #eef4fc; }
+.strategy-summary-table .summary-total td.mob-col { background: #dbe8f8; }

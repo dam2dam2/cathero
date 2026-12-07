@@ -275,6 +275,8 @@ async function copyText(text) {
   }
 }
 
+const bossLabel = boss => boss === "mob" ? "일몹" : `B${boss}`;
+
 function absentSummaryText(snapshot) {
   const members = snapshot.payload?.members || [];
   const times = snapshot.payload?.times || {};
@@ -307,14 +309,13 @@ function absentSummaryText(snapshot) {
 function renderStrategySummary(snapshot) {
   const members = snapshot.payload?.members || [];
   const times = snapshot.payload?.times || {};
-  const bossTotals = Array.from({ length: 10 }, (_, index) => {
-    const boss = index + 1;
+  const bossTotals = [...Array.from({ length: 10 }, (_, index) => index + 1), "mob"].map(boss => {
     const seconds = members.reduce((sum, member) => {
       const time = times[member.id]?.[boss] || {};
       return sum + number(time.min) * 60 + number(time.sec);
     }, 0);
     const standby = members.some(member => times[member.id]?.[boss]?.standby);
-    return { boss, seconds, standby };
+    return { boss, seconds, standby, mob: boss === "mob" };
   }).filter(item => item.seconds >= 1 || item.standby);
 
   const rows = members.map(member => {
@@ -322,7 +323,7 @@ function renderStrategySummary(snapshot) {
     const bossValues = bossTotals.map(({ boss }) => {
       const time = times[member.id]?.[boss] || {};
       const seconds = number(time.min) * 60 + number(time.sec);
-      return { seconds, score: Math.round(factor * seconds), standby: Boolean(time.standby) && seconds < 1 };
+      return { seconds, score: Math.round(factor * seconds), standby: Boolean(time.standby) && seconds < 1, mob: boss === "mob" };
     });
     return { member, bossValues };
   });
@@ -332,21 +333,21 @@ function renderStrategySummary(snapshot) {
       <div class="toolbar-left"><span class="chip">${escapeHtml(snapshot.date)}</span><span class="muted">${escapeHtml(snapshot.title)}</span></div>
       <div class="toolbar-right"><button class="button button-primary" data-action="copy-absent">미참자 결과 복사</button><button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button><button class="button button-primary" data-action="copy-history" data-kind="strategy">이 기록 불러와 새로 작성</button></div>
     </div>
-    <div class="notice" style="margin-bottom:12px">이전 전략 기록 요약 · 보스별로 1초 이상 입력된 시간과 오더대기 표시만 보여줍니다.</div>
+    <div class="notice" style="margin-bottom:12px">이전 전략 기록 요약 · 보스별로 1초 이상 입력된 시간과 오더대기 표시만 보여줍니다. 일몹은 마지막 보스 뒤에 별도 색으로 표시됩니다.</div>
     <div class="metric-grid">
       <div class="metric"><div class="metric-label">참가자</div><div class="metric-value">${members.length}<span class="muted"> 명</span></div></div>
-      <div class="metric"><div class="metric-label">시간 입력·오더대기 보스</div><div class="metric-value">${bossTotals.length}<span class="muted"> / 10</span></div></div>
+      <div class="metric"><div class="metric-label">시간 입력·오더대기 보스</div><div class="metric-value">${bossTotals.filter(item => !item.mob).length}<span class="muted"> / 10</span></div></div>
       <div class="metric"><div class="metric-label">총 보스 사용시간</div><div class="metric-value">${formatTime(bossTotals.reduce((sum, item) => sum + item.seconds, 0))}</div></div>
       <div class="metric"><div class="metric-label">전체 보스 점수</div><div class="metric-value">${formatNumber(rows.reduce((sum, row) => sum + row.bossValues.reduce((value, item) => value + item.score, 0), 0))}</div></div>
     </div>
     <section class="panel">
       <div class="panel-header"><h2>${escapeHtml(snapshot.date)} 보스별 전략 요약</h2><span class="chip">읽기 전용</span></div>
       ${bossTotals.length ? `<div class="table-wrap"><table class="strategy-summary-table"><thead>
-        <tr><th rowspan="2">닉네임</th>${bossTotals.map(item => `<th colspan="2">B${item.boss}</th>`).join("")}<th rowspan="2">총 사용시간</th><th rowspan="2">총 점수</th></tr>
-        <tr>${bossTotals.map(() => "<th>시간</th><th>점수</th>").join("")}</tr>
+        <tr><th rowspan="2">닉네임</th>${bossTotals.map(item => `<th colspan="2" class="${item.mob ? "mob-col" : ""}">${bossLabel(item.boss)}</th>`).join("")}<th rowspan="2">총 사용시간</th><th rowspan="2">총 점수</th></tr>
+        <tr>${bossTotals.map(item => `<th class="${item.mob ? "mob-col" : ""}">시간</th><th class="${item.mob ? "mob-col" : ""}">점수</th>`).join("")}</tr>
       </thead><tbody>
-        ${rows.map(row => `<tr><td class="name-cell">${escapeHtml(row.member.name)}</td>${row.bossValues.map(item => item.standby ? `<td class="summary-time"><span class="standby-badge">오더대기</span></td><td class="score-cell">-</td>` : `<td class="summary-time">${formatTime(item.seconds)}</td><td class="score-cell">${formatNumber(item.score)}</td>`).join("")}<td class="summary-time">${formatTime(row.bossValues.reduce((sum, item) => sum + item.seconds, 0))}</td><td class="score-cell">${formatNumber(row.bossValues.reduce((sum, item) => sum + item.score, 0))}</td></tr>`).join("")}
-        <tr class="summary-total"><th>길드 합계</th>${bossTotals.map((item, index) => `<td class="summary-time">${formatTime(item.seconds)}</td><td class="score-cell">${formatNumber(rows.reduce((sum, row) => sum + row.bossValues[index].score, 0))}</td>`).join("")}<td class="summary-time">${formatTime(bossTotals.reduce((sum, item) => sum + item.seconds, 0))}</td><td class="score-cell">${formatNumber(rows.reduce((sum, row) => sum + row.bossValues.reduce((value, item) => value + item.score, 0), 0))}</td></tr>
+        ${rows.map(row => `<tr><td class="name-cell">${escapeHtml(row.member.name)}</td>${row.bossValues.map(item => item.standby ? `<td class="summary-time"><span class="standby-badge">오더대기</span></td><td class="score-cell">-</td>` : `<td class="summary-time ${item.mob ? "mob-col" : ""}">${formatTime(item.seconds)}</td><td class="score-cell ${item.mob ? "mob-col" : ""}">${formatNumber(item.score)}</td>`).join("")}<td class="summary-time">${formatTime(row.bossValues.reduce((sum, item) => sum + item.seconds, 0))}</td><td class="score-cell">${formatNumber(row.bossValues.reduce((sum, item) => sum + item.score, 0))}</td></tr>`).join("")}
+        <tr class="summary-total"><th>길드 합계</th>${bossTotals.map((item, index) => `<td class="summary-time ${item.mob ? "mob-col" : ""}">${formatTime(item.seconds)}</td><td class="score-cell ${item.mob ? "mob-col" : ""}">${formatNumber(rows.reduce((sum, row) => sum + row.bossValues[index].score, 0))}</td>`).join("")}<td class="summary-time">${formatTime(bossTotals.reduce((sum, item) => sum + item.seconds, 0))}</td><td class="score-cell">${formatNumber(rows.reduce((sum, row) => sum + row.bossValues.reduce((value, item) => value + item.score, 0), 0))}</td></tr>
       </tbody></table></div>` : `<div class="empty-state">이 기록에는 1초 이상 입력된 보스 시간이 없습니다.</div>`}
     </section>
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h3>이전 전략 기록</h3></div><div class="panel-body">${snapshotHistory("strategy")}</div></section>`;
@@ -387,7 +388,7 @@ function renderStrategy() {
     <div class="toolbar">
       <div class="toolbar-left">
         <label class="field-label">기록 날짜<input id="strategy-date" class="date-input" type="date" value="${escapeHtml(date)}" ${viewing ? "disabled" : ""}></label>
-        <div class="boss-switch" role="group" aria-label="현재 보스">${Array.from({ length: 10 }, (_, index) => `<button class="boss-choice ${boss === index + 1 ? "active" : ""}" data-action="select-boss" data-boss="${index + 1}" type="button" ${viewing ? "disabled" : ""}>B${index + 1}</button>`).join("")}</div>
+        <div class="boss-switch" role="group" aria-label="현재 보스">${Array.from({ length: 10 }, (_, index) => `<button class="boss-choice ${boss === index + 1 ? "active" : ""}" data-action="select-boss" data-boss="${index + 1}" type="button" ${viewing ? "disabled" : ""}>B${index + 1}</button>`).join("")}<button class="boss-choice boss-choice-mob ${boss === "mob" ? "active" : ""}" data-action="select-boss" data-boss="mob" type="button" ${viewing ? "disabled" : ""}>일몹</button></div>
       </div>
       <div class="toolbar-right">
         ${viewing ? `<button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button><button class="button button-primary" data-action="copy-history" data-kind="strategy">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-member">＋ 참가자 추가</button><span class="import-time">${state.lastImportAt ? `마지막 불러옴 ${formatKst(state.lastImportAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "불러온 시각 없음"}</span><button class="button button-secondary" data-action="import-kills">↻ 격추 불러오기</button><button class="button button-secondary" data-action="save-settings">기본정보 저장</button><span class="import-time" id="draft-status">임시저장 시 모두 같은 화면을 봅니다</span><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-strategy">전략 기록 저장</button>`}
@@ -397,7 +398,7 @@ function renderStrategy() {
     <div class="metric-grid">
       <div class="metric"><div class="metric-label">길드 남은 시간 / 총 시간</div><div class="metric-value">${formatTime(totalRemainTime)} <span class="muted">/ ${formatTime(totalTime)}</span></div></div>
       <div class="metric"><div class="metric-label">길드 남은 점수</div><div class="metric-value">${formatNumber(totalRemainScore)} <span class="muted">/ ${formatNumber(totalScoreSum)}</span></div></div>
-      <div class="metric"><div class="metric-label">B${boss} 예상 점수</div><div class="metric-value">${formatNumber(bossScore)}</div></div>
+      <div class="metric"><div class="metric-label">${bossLabel(boss)} 예상 점수</div><div class="metric-value">${formatNumber(bossScore)}</div></div>
       <div class="metric"><div class="metric-label">참가자</div><div class="metric-value">${members.length}<span class="muted"> 명</span></div></div>
     </div>
     <details id="participant-basic-info" class="panel participant-settings" ${state.basicInfoOpen ? "open" : ""}>
@@ -412,8 +413,8 @@ function renderStrategy() {
       </tr>`).join("")}</tbody></table></div>
     </details>
     <div class="panel">
-      <div class="panel-header"><h2>전략표 · B${boss}</h2><span class="chip">${viewing ? "이전 기록" : "자동 계산"}</span></div>
-      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th><th class="active-boss-column">B${boss} 사용시간</th><th>사용시간</th><th>B${boss} 점수</th>${sortHeader("remain", "남은시간 / 총시간")}${sortHeader("remainScore", "남은점수 / 총점수")}<th>B${boss} 오더대기</th></tr></thead>
+      <div class="panel-header"><h2>전략표 · ${bossLabel(boss)}</h2><span class="chip">${viewing ? "이전 기록" : "자동 계산"}</span></div>
+      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th><th class="active-boss-column">${bossLabel(boss)} 사용시간</th><th>사용시간</th><th>${bossLabel(boss)} 점수</th>${sortHeader("remain", "남은시간 / 총시간")}${sortHeader("remainScore", "남은점수 / 총점수")}${boss === "mob" ? "" : `<th>${bossLabel(boss)} 오더대기</th>`}</tr></thead>
       <tbody>${strategyOrder(metrics).map(index => {
         const member = members[index];
         const score = metrics[index];
@@ -423,10 +424,10 @@ function renderStrategy() {
           <td class="name-cell">${escapeHtml(member.name)}${standbyNow ? ' <span class="standby-badge">오더대기</span>' : ""}</td>
           ${(() => {
             const time = (times[member.id] || {})[boss] || {};
-            return `<td class="boss-time-column active-boss-column"><div class="time-cell"><input type="number" min="0" value="${number(time.min)}" data-member="${escapeHtml(member.id)}" data-time="min" data-boss="${boss}" aria-label="${escapeHtml(member.name)} B${boss} 분" ${disabled}><span>:</span><input type="number" min="0" max="59" value="${number(time.sec)}" data-member="${escapeHtml(member.id)}" data-time="sec" data-boss="${boss}" aria-label="${escapeHtml(member.name)} B${boss} 초" ${disabled}></div></td>`;
+            return `<td class="boss-time-column active-boss-column"><div class="time-cell"><input type="number" min="0" value="${number(time.min)}" data-member="${escapeHtml(member.id)}" data-time="min" data-boss="${boss}" aria-label="${escapeHtml(member.name)} ${bossLabel(boss)} 분" ${disabled}><span>:</span><input type="number" min="0" max="59" value="${number(time.sec)}" data-member="${escapeHtml(member.id)}" data-time="sec" data-boss="${boss}" aria-label="${escapeHtml(member.name)} ${bossLabel(boss)} 초" ${disabled}></div></td>`;
           })()}
           <td data-output="used" class="muted">${formatTime(score.used)}</td><td data-output="currentScore" class="score-cell">${formatNumber(score.currentScore)}</td><td data-output="remainTime">${formatTime(score.remain)} / ${formatTime(score.total)}</td><td data-output="remainScore" class="score-cell">${formatNumber(score.remainScore)} / ${formatNumber(score.totalScore)}</td>
-          <td class="standby-cell"><input type="checkbox" data-standby-member="${escapeHtml(member.id)}" data-boss="${boss}" ${times[member.id]?.[boss]?.standby ? "checked" : ""} aria-label="${escapeHtml(member.name)} B${boss} 오더대기" ${disabled}></td>
+          ${boss === "mob" ? "" : `<td class="standby-cell"><input type="checkbox" data-standby-member="${escapeHtml(member.id)}" data-boss="${boss}" ${times[member.id]?.[boss]?.standby ? "checked" : ""} aria-label="${escapeHtml(member.name)} ${bossLabel(boss)} 오더대기" ${disabled}></td>`}
         </tr>`;
       }).join("")}</tbody></table></div>
     </div>
@@ -904,7 +905,7 @@ document.addEventListener("click", async event => {
       localStorage.setItem("cathero-manager-strategy-sort", JSON.stringify(state.strategySort));
       renderStrategy();
     }
-    if (action === "select-boss") { state.strategyBoss = Number(button.dataset.boss); renderStrategy(); }
+    if (action === "select-boss") { state.strategyBoss = button.dataset.boss === "mob" ? "mob" : Number(button.dataset.boss); renderStrategy(); }
     if (action === "add-member") {
       state.members.push(normalizeMember({ id: makeId(), name: "새 참가자", totalMin: 20 }, state.members.length));
       renderStrategy();
