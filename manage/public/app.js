@@ -282,14 +282,20 @@ function absentSummaryText(snapshot) {
     const time = times[member.id]?.[boss] || {};
     return number(time.min) * 60 + number(time.sec);
   };
+  const isStandby = (member, boss) => Boolean(times[member.id]?.[boss]?.standby);
   const lastBoss = Math.max(0, ...Array.from({ length: 10 }, (_, index) => index + 1)
-    .filter(boss => members.some(member => secondsOf(member, boss) >= 1)));
+    .filter(boss => members.some(member => secondsOf(member, boss) >= 1 || isStandby(member, boss))));
   const bosses = Array.from({ length: lastBoss }, (_, index) => index + 1);
   const missCount = new Map(members.map(member => [member.id, 0]));
   const lines = bosses.map(boss => {
-    const absent = members.filter(member => secondsOf(member, boss) < 1);
+    const idle = members.filter(member => secondsOf(member, boss) < 1);
+    const standby = idle.filter(member => isStandby(member, boss));
+    const absent = idle.filter(member => !isStandby(member, boss));
     absent.forEach(member => missCount.set(member.id, missCount.get(member.id) + 1));
-    return `${boss}. ${absent.length ? absent.map(member => member.name).join(", ") : "X"}`;
+    const parts = [];
+    if (standby.length) parts.push(`${standby.map(member => member.name).join(", ")}${standby.length > 1 ? " " : ""}(오더대기)`);
+    if (absent.length) parts.push(absent.map(member => member.name).join(", "));
+    return `${boss}. ${parts.length ? parts.join(" / ") : "X"}`;
   });
   const maxMiss = Math.max(0, ...missCount.values());
   const summary = Array.from({ length: maxMiss }, (_, index) =>
@@ -406,7 +412,7 @@ function renderStrategy() {
     </details>
     <div class="panel">
       <div class="panel-header"><h2>전략표 · B${boss}</h2><span class="chip">${viewing ? "이전 기록" : "자동 계산"}</span></div>
-      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th><th class="active-boss-column">B${boss} 사용시간</th><th>사용시간</th><th>B${boss} 점수</th>${sortHeader("remain", "남은시간 / 총시간")}${sortHeader("remainScore", "남은점수 / 총점수")}</tr></thead>
+      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th><th class="active-boss-column">B${boss} 사용시간</th><th>B${boss} 오더대기</th><th>사용시간</th><th>B${boss} 점수</th>${sortHeader("remain", "남은시간 / 총시간")}${sortHeader("remainScore", "남은점수 / 총점수")}</tr></thead>
       <tbody>${strategyOrder(metrics).map(index => {
         const member = members[index];
         const score = metrics[index];
@@ -417,6 +423,7 @@ function renderStrategy() {
             const time = (times[member.id] || {})[boss] || {};
             return `<td class="boss-time-column active-boss-column"><div class="time-cell"><input type="number" min="0" value="${number(time.min)}" data-member="${escapeHtml(member.id)}" data-time="min" data-boss="${boss}" aria-label="${escapeHtml(member.name)} B${boss} 분" ${disabled}><span>:</span><input type="number" min="0" max="59" value="${number(time.sec)}" data-member="${escapeHtml(member.id)}" data-time="sec" data-boss="${boss}" aria-label="${escapeHtml(member.name)} B${boss} 초" ${disabled}></div></td>`;
           })()}
+          <td class="standby-cell"><input type="checkbox" data-standby-member="${escapeHtml(member.id)}" data-boss="${boss}" ${times[member.id]?.[boss]?.standby ? "checked" : ""} aria-label="${escapeHtml(member.name)} B${boss} 오더대기" ${disabled}></td>
           <td data-output="used" class="muted">${formatTime(score.used)}</td><td data-output="currentScore" class="score-cell">${formatNumber(score.currentScore)}</td><td data-output="remainTime">${formatTime(score.remain)} / ${formatTime(score.total)}</td><td data-output="remainScore" class="score-cell">${formatNumber(score.remainScore)} / ${formatNumber(score.totalScore)}</td>
         </tr>`;
       }).join("")}</tbody></table></div>
@@ -1093,6 +1100,15 @@ document.addEventListener("input", event => {
 });
 
 document.addEventListener("change", event => {
+  const standbyId = event.target.dataset?.standbyMember;
+  if (standbyId) {
+    const boss = event.target.dataset.boss;
+    state.strategyTimes[standbyId] ||= {};
+    state.strategyTimes[standbyId][boss] ||= { min: 0, sec: 0 };
+    if (event.target.checked) state.strategyTimes[standbyId][boss].standby = true;
+    else delete state.strategyTimes[standbyId][boss].standby;
+    return;
+  }
   if (event.target.id === "strategy-date") return;
   if (event.target.dataset.action === "open-history") return;
 });
