@@ -313,15 +313,16 @@ function renderStrategySummary(snapshot) {
       const time = times[member.id]?.[boss] || {};
       return sum + number(time.min) * 60 + number(time.sec);
     }, 0);
-    return { boss, seconds };
-  }).filter(item => item.seconds >= 1);
+    const standby = members.some(member => times[member.id]?.[boss]?.standby);
+    return { boss, seconds, standby };
+  }).filter(item => item.seconds >= 1 || item.standby);
 
   const rows = members.map(member => {
     const factor = (100 + number(member.profileKills) + number(member.regionKills) + 6) * 1.09 * 10;
     const bossValues = bossTotals.map(({ boss }) => {
       const time = times[member.id]?.[boss] || {};
       const seconds = number(time.min) * 60 + number(time.sec);
-      return { seconds, score: Math.round(factor * seconds) };
+      return { seconds, score: Math.round(factor * seconds), standby: Boolean(time.standby) && seconds < 1 };
     });
     return { member, bossValues };
   });
@@ -331,10 +332,10 @@ function renderStrategySummary(snapshot) {
       <div class="toolbar-left"><span class="chip">${escapeHtml(snapshot.date)}</span><span class="muted">${escapeHtml(snapshot.title)}</span></div>
       <div class="toolbar-right"><button class="button button-primary" data-action="copy-absent">미참자 결과 복사</button><button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button><button class="button button-primary" data-action="copy-history" data-kind="strategy">이 기록 불러와 새로 작성</button></div>
     </div>
-    <div class="notice" style="margin-bottom:12px">이전 전략 기록 요약 · 보스별로 1초 이상 입력된 시간만 표시합니다.</div>
+    <div class="notice" style="margin-bottom:12px">이전 전략 기록 요약 · 보스별로 1초 이상 입력된 시간과 오더대기 표시만 보여줍니다.</div>
     <div class="metric-grid">
       <div class="metric"><div class="metric-label">참가자</div><div class="metric-value">${members.length}<span class="muted"> 명</span></div></div>
-      <div class="metric"><div class="metric-label">시간 입력된 보스</div><div class="metric-value">${bossTotals.length}<span class="muted"> / 10</span></div></div>
+      <div class="metric"><div class="metric-label">시간 입력·오더대기 보스</div><div class="metric-value">${bossTotals.length}<span class="muted"> / 10</span></div></div>
       <div class="metric"><div class="metric-label">총 보스 사용시간</div><div class="metric-value">${formatTime(bossTotals.reduce((sum, item) => sum + item.seconds, 0))}</div></div>
       <div class="metric"><div class="metric-label">전체 보스 점수</div><div class="metric-value">${formatNumber(rows.reduce((sum, row) => sum + row.bossValues.reduce((value, item) => value + item.score, 0), 0))}</div></div>
     </div>
@@ -344,7 +345,7 @@ function renderStrategySummary(snapshot) {
         <tr><th rowspan="2">닉네임</th>${bossTotals.map(item => `<th colspan="2">B${item.boss}</th>`).join("")}<th rowspan="2">총 사용시간</th><th rowspan="2">총 점수</th></tr>
         <tr>${bossTotals.map(() => "<th>시간</th><th>점수</th>").join("")}</tr>
       </thead><tbody>
-        ${rows.map(row => `<tr><td class="name-cell">${escapeHtml(row.member.name)}</td>${row.bossValues.map(item => `<td class="summary-time">${formatTime(item.seconds)}</td><td class="score-cell">${formatNumber(item.score)}</td>`).join("")}<td class="summary-time">${formatTime(row.bossValues.reduce((sum, item) => sum + item.seconds, 0))}</td><td class="score-cell">${formatNumber(row.bossValues.reduce((sum, item) => sum + item.score, 0))}</td></tr>`).join("")}
+        ${rows.map(row => `<tr><td class="name-cell">${escapeHtml(row.member.name)}</td>${row.bossValues.map(item => item.standby ? `<td class="summary-time"><span class="standby-badge">오더대기</span></td><td class="score-cell">-</td>` : `<td class="summary-time">${formatTime(item.seconds)}</td><td class="score-cell">${formatNumber(item.score)}</td>`).join("")}<td class="summary-time">${formatTime(row.bossValues.reduce((sum, item) => sum + item.seconds, 0))}</td><td class="score-cell">${formatNumber(row.bossValues.reduce((sum, item) => sum + item.score, 0))}</td></tr>`).join("")}
         <tr class="summary-total"><th>길드 합계</th>${bossTotals.map((item, index) => `<td class="summary-time">${formatTime(item.seconds)}</td><td class="score-cell">${formatNumber(rows.reduce((sum, row) => sum + row.bossValues[index].score, 0))}</td>`).join("")}<td class="summary-time">${formatTime(bossTotals.reduce((sum, item) => sum + item.seconds, 0))}</td><td class="score-cell">${formatNumber(rows.reduce((sum, row) => sum + row.bossValues.reduce((value, item) => value + item.score, 0), 0))}</td></tr>
       </tbody></table></div>` : `<div class="empty-state">이 기록에는 1초 이상 입력된 보스 시간이 없습니다.</div>`}
     </section>
@@ -417,8 +418,9 @@ function renderStrategy() {
         const member = members[index];
         const score = metrics[index];
         const disabled = viewing ? "disabled" : "";
-        return `<tr data-strategy-row="${escapeHtml(member.id)}">
-          <td class="name-cell">${escapeHtml(member.name)}</td>
+        const standbyNow = Boolean(times[member.id]?.[boss]?.standby);
+        return `<tr data-strategy-row="${escapeHtml(member.id)}" class="${standbyNow ? "standby-row" : ""}">
+          <td class="name-cell">${escapeHtml(member.name)}${standbyNow ? ' <span class="standby-badge">오더대기</span>' : ""}</td>
           ${(() => {
             const time = (times[member.id] || {})[boss] || {};
             return `<td class="boss-time-column active-boss-column"><div class="time-cell"><input type="number" min="0" value="${number(time.min)}" data-member="${escapeHtml(member.id)}" data-time="min" data-boss="${boss}" aria-label="${escapeHtml(member.name)} B${boss} 분" ${disabled}><span>:</span><input type="number" min="0" max="59" value="${number(time.sec)}" data-member="${escapeHtml(member.id)}" data-time="sec" data-boss="${boss}" aria-label="${escapeHtml(member.name)} B${boss} 초" ${disabled}></div></td>`;
@@ -762,7 +764,9 @@ function updateStrategyOutput(memberId) {
   const row = pageContent.querySelector(`[data-strategy-row="${CSS.escape(memberId)}"]`);
   if (!member || !row) return;
   const values = scoreMember(member, state.strategyTimes, state.strategyBoss);
-  row.querySelector(".name-cell").textContent = member.name;
+  const standbyNow = Boolean(state.strategyTimes[memberId]?.[state.strategyBoss]?.standby);
+  row.classList.toggle("standby-row", standbyNow);
+  row.querySelector(".name-cell").innerHTML = `${escapeHtml(member.name)}${standbyNow ? ' <span class="standby-badge">오더대기</span>' : ""}`;
   row.querySelector('[data-output="used"]').textContent = formatTime(values.used);
   row.querySelector('[data-output="currentScore"]').textContent = formatNumber(values.currentScore);
   row.querySelector('[data-output="remainTime"]').textContent = `${formatTime(values.remain)} / ${formatTime(values.total)}`;
@@ -1107,6 +1111,7 @@ document.addEventListener("change", event => {
     state.strategyTimes[standbyId][boss] ||= { min: 0, sec: 0 };
     if (event.target.checked) state.strategyTimes[standbyId][boss].standby = true;
     else delete state.strategyTimes[standbyId][boss].standby;
+    updateStrategyOutput(standbyId);
     return;
   }
   if (event.target.id === "strategy-date") return;
