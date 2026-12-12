@@ -926,7 +926,11 @@ document.addEventListener("click", async event => {
       const date = pageContent.querySelector("#strategy-date").value || dateToday();
       const payload = { members: state.members, boss: state.strategyBoss, times: state.strategyTimes };
       await saveSnapshot("strategy", date, payload, date);
-      renderStrategy(); showToast("전략표를 날짜 기록으로 저장했습니다.");
+      // 저장 후에는 보스 시간·오더대기를 초기화해 새로 작성한다 (참가자 기본정보는 유지)
+      state.strategyTimes = {};
+      state.strategyBoss = 1;
+      try { await putDraft("strategy", { boss: 1, times: {} }); } catch { /* 다음 임시저장 때 덮어쓴다 */ }
+      renderStrategy(); showToast("전략표를 날짜 기록으로 저장했습니다. 새 전략표를 작성할 수 있습니다.");
     }
     if (action === "strategy-current") { state.strategyView = null; renderStrategy(); }
     if (action === "open-history") {
