@@ -704,6 +704,10 @@ function waveMatch(score, extra, per) {
   }
   return null;
 }
+// 1웨이브 점수가 정해졌을 때 점수별로 가능한 추가점수 목록
+function rivalExtraOptions(score, extra, wave) {
+  return (extra === null ? RIVAL_EXTRA_STEPS : [extra]).filter(e => { const d = score - e; return d === 0 || (d > 0 && d % wave === 0 && d / wave <= RIVAL_MAX_WAVES); });
+}
 function rivalWaveCandidates(entries) {
   const key = JSON.stringify(entries.map(e => [e.score, e.extra]));
   if (estimateMemo.has(key)) return estimateMemo.get(key);
@@ -728,9 +732,13 @@ function rivalEstimateCell(member, region, data) {
   if (found.length > 6) return { text: "추정 불가", title: `점수가 부족해 후보가 ${found.length}개입니다. 같은 지역 보스 점수를 더 입력하거나 추가점수를 지정해 주세요`, found: [] };
   const picked = Number(member.picks?.[region]);
   const chosen = found.includes(picked) ? picked : (found.length === 1 ? found[0] : null);
-  const detail = chosen ? entries.map(e => { const m = waveMatch(e.score, e.extra, chosen); return `B${e.boss}: 추가 ${formatNumber(m.extra)} + ${m.waves}웨이브`; }).join("\n") : "";
+  const options = chosen ? entries.map(e => ({ ...e, options: rivalExtraOptions(e.score, e.extra, chosen) })) : [];
+  // 추가점수가 하나로 정해지는 보스는 예측값으로 보여준다 (직접 지정한 값은 그대로 사용)
+  const predicted = options.filter(e => e.options.length === 1).map(e => `B${e.boss} ${formatNumber(e.options[0])}${e.extra !== null ? "(지정)" : ""}`);
+  const detail = options.map(e => e.options.length === 1 ? `B${e.boss}: 추가 ${formatNumber(e.options[0])} + ${(e.score - e.options[0]) / chosen}웨이브` : `B${e.boss}: 추가점수 후보 ${e.options.map(formatNumber).join(" / ")}`).join("\n");
   return {
     found, chosen, text: chosen ? `격추점 ${killPoint(chosen)}` : `후보 ${found.length}개 · 선택 필요`,
+    extras: predicted.length ? `추가 ${predicted.join(" · ")}` : "",
     total: chosen ? `${formatNumber(rivalSeconds(member))}초 ${formatNumber(rivalTotalScore(chosen, member))}` : "",
     title: chosen ? `1웨이브 ${formatNumber(chosen)}점 = (100 + 격추점) × 10\n${detail}` : "후보 중 하나를 선택해 주세요"
   };
@@ -746,7 +754,7 @@ function rivalEstimateHtml(cell, gi, mi, ri, disabled) {
   const select = cell.found?.length > 1
     ? `<select class="pick-select" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-pick="${ri}" ${disabled ? "disabled" : ""} aria-label="격추점 후보 선택"><option value="">후보 선택</option>${cell.found.map(wave => `<option value="${wave}" ${wave === cell.chosen ? "selected" : ""}>${killPoint(wave)}</option>`).join("")}</select>`
     : "";
-  return `${escapeHtml(cell.text)}${cell.total ? `<small class="est-total">${escapeHtml(cell.total)}</small>` : ""}${select}`;
+  return `${escapeHtml(cell.text)}${cell.total ? `<small class="est-total">${escapeHtml(cell.total)}</small>` : ""}${cell.extras ? `<small class="est-total">${escapeHtml(cell.extras)}</small>` : ""}${select}`;
 }
 function rivalEstimatePanel(guilds, data, selected) {
   const regions = data.bossRegions || {};
