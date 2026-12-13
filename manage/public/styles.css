@@ -199,3 +199,5 @@ td input { width: 100%; height: 32px; font-size: 12px; }
 .extra-input { min-width: 140px; }
 .sec-input { width: 70px; }
 .est-total { display: block; color: var(--muted, #888); font-weight: normal; font-size: 11px; }
+.pick-select { display: block; margin-top: 4px; max-width: 120px; }
+.est-cell { font-size: 12px; white-space: nowrap; }
