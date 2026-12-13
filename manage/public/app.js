@@ -776,8 +776,27 @@ function rivalEstimateCell(member, region, data, manualExtras = rivalManualExtra
 function rivalMemberEstimates(member, data) {
   return RIVAL_REGIONS.map(region => ({ region, cell: rivalEstimateCell(member, region, data) })).filter(item => item.cell.chosen);
 }
-const rivalKillText = (member, data) => { const first = rivalMemberEstimates(member, data)[0]; return first ? killPoint(first.cell.chosen) : ""; };
-const rivalTotalText = (member, data) => { const first = rivalMemberEstimates(member, data)[0]; return first ? formatNumber(rivalTotalScore(first.cell.chosen, member)) : ""; };
+// 요약표에 보여줄 격추점 하나: 지역별 예상값 중 고른 것 또는 직접 입력한 값
+function rivalSummaryOptions(member, data) {
+  const options = rivalMemberEstimates(member, data).map(({ region, cell }) => ({ key: region, label: `${region} ${killPoint(cell.chosen)}`, wave: cell.chosen }));
+  const manual = Number(member.manualKill);
+  if (member.manualKill !== "" && member.manualKill != null && Number.isFinite(manual) && manual > 0) options.push({ key: "manual", label: `직접 ${manual}`, wave: Math.round((100 + manual) * 100) / 10 });
+  return options;
+}
+function rivalSummaryPick(member, data) {
+  const options = rivalSummaryOptions(member, data);
+  if (!options.length) return null;
+  const pick = options.find(option => option.key === member.summaryPick) || options[0];
+  return { ...pick, kill: pick.key === "manual" ? String(Number(member.manualKill)) : killPoint(pick.wave), total: rivalTotalScore(pick.wave, member) };
+}
+const rivalKillText = (member, data) => rivalSummaryPick(member, data)?.kill || "";
+const rivalTotalValue = (member, data) => rivalSummaryPick(member, data)?.total || 0;
+const rivalTotalText = (member, data) => { const total = rivalTotalValue(member, data); return total ? formatNumber(total) : ""; };
+const rivalGuildTotalText = (guild, data) => { const total = guild.members.reduce((sum, member) => sum + rivalTotalValue(member, data), 0); return total ? formatNumber(total) : "-"; };
+const rivalPickSelect = (member, data, gi, mi, disabled) => {
+  const options = rivalSummaryOptions(member, data), current = rivalSummaryPick(member, data)?.key;
+  return options.length ? `<select class="pick-select" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-summary="1" ${disabled ? "disabled" : ""} aria-label="요약표에 표시할 격추점">${options.map(option => `<option value="${option.key}" ${option.key === current ? "selected" : ""}>${escapeHtml(option.label)}</option>`).join("")}</select>` : "-";
+};
 const rivalNameHtml = (member, data) => { const kill = rivalKillText(member, data); return `↳ ${escapeHtml(member.name || "(닉네임 없음)")}${kill ? `<small class="est-total">격추점 ${escapeHtml(kill)}</small>` : ""}`; };
 function rivalEstimateHtml(cell, gi, mi, ri, disabled) {
   const select = cell.found?.length > 1
@@ -788,12 +807,12 @@ function rivalEstimateHtml(cell, gi, mi, ri, disabled) {
 function rivalEstimatePanel(guilds, data, selected) {
   const regions = data.bossRegions || {};
   const dis = selected ? "disabled" : "";
-  return `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">격추점 예상</h2><span class="muted">보스별 지역을 고르면 같은 지역 보스 점수로 같은 지역 보스 점수로 1웨이브 점수(=(100+격추점)×10, 1,200~5,200)를 역산하고 격추점(20~420)과 예상 총점을 보여줍니다</span></div>
-    <div class="panel-body"><div class="est-regions">${RIVAL_BOSSES.map(boss => `<label class="field-label">B${boss}${data.bossNames?.[boss] ? ` ${escapeHtml(data.bossNames[boss])}` : ""}<select data-rival-region="${boss}" ${dis}><option value="">미지정</option>${RIVAL_REGIONS.map(r => `<option ${regions[boss] === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>`).join("")}</div></div>
-    ${guilds.map((guild, gi) => `<div class="table-wrap"><table class="record-table"><thead><tr><th>${escapeHtml(guild.name || `길드 ${gi + 1}`)}</th>${RIVAL_REGIONS.map(r => `<th>${r}</th>`).join("")}<th>초</th><th>추가점수 지정</th></tr></thead><tbody>
-      ${guild.members.map((member, mi) => `<tr><td class="name-cell">${escapeHtml(member.name || "(닉네임 없음)")}</td>${RIVAL_REGIONS.map((r, ri) => { const cell = rivalEstimateCell(member, r, data); return `<td class="score-cell" data-ro="est:${gi}:${mi}:${ri}" title="${escapeHtml(cell.title)}">${rivalEstimateHtml(cell, gi, mi, ri, selected)}</td>`; }).join("")}<td><input type="number" class="sec-input" min="1" step="1" value="${escapeHtml(member.seconds || 1200)}" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-seconds="1" ${dis} aria-label="초"></td><td><input type="text" class="extra-input" value="${escapeHtml(member.extraText || "")}" placeholder="예: 2:5500, 3:0" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-extra="1" ${dis} aria-label="추가점수 지정"></td></tr>`).join("")}
+  return `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title" style="display:flex;align-items:center;gap:6px">${rivalFoldButton({ id: "estimate" }, 0, "e")}격추점 예상</h2><span class="muted">보스별 지역을 고르면 같은 지역 보스 점수로 1웨이브 점수(=(100+격추점)×10, 1,200~5,200)를 역산하고 격추점(20~420)과 예상 총점을 보여줍니다</span></div>
+    ${rivalFolded({ id: "estimate" }, 0, "e") ? "" : `<div class="panel-body"><div class="est-regions">${RIVAL_BOSSES.map(boss => `<label class="field-label">B${boss}${data.bossNames?.[boss] ? ` ${escapeHtml(data.bossNames[boss])}` : ""}<select data-rival-region="${boss}" ${dis}><option value="">미지정</option>${RIVAL_REGIONS.map(r => `<option ${regions[boss] === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>`).join("")}</div></div>
+    ${guilds.map((guild, gi) => `<div class="table-wrap"><table class="record-table"><thead><tr><th>${escapeHtml(guild.name || `길드 ${gi + 1}`)}</th>${RIVAL_REGIONS.map(r => `<th>${r}</th>`).join("")}<th>초</th><th>추가점수 지정</th><th>격추점 직접 입력</th><th>요약표 표시</th></tr></thead><tbody>
+      ${guild.members.map((member, mi) => `<tr><td class="name-cell">${escapeHtml(member.name || "(닉네임 없음)")}</td>${RIVAL_REGIONS.map((r, ri) => { const cell = rivalEstimateCell(member, r, data); return `<td class="score-cell" data-ro="est:${gi}:${mi}:${ri}" title="${escapeHtml(cell.title)}">${rivalEstimateHtml(cell, gi, mi, ri, selected)}</td>`; }).join("")}<td><input type="number" class="sec-input" min="1" step="1" value="${escapeHtml(member.seconds || 1200)}" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-seconds="1" ${dis} aria-label="초"></td><td><input type="text" class="extra-input" value="${escapeHtml(member.extraText || "")}" placeholder="예: 2:5500, 3:0" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-extra="1" ${dis} aria-label="추가점수 지정"></td><td><input type="number" class="sec-input" min="0" step="0.1" value="${escapeHtml(member.manualKill ?? "")}" placeholder="예: 119.7" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-manualkill="1" ${dis} aria-label="격추점 직접 입력"></td><td class="pick-cell" data-ro="sp:${gi}:${mi}">${rivalPickSelect(member, data, gi, mi, selected)}</td></tr>`).join("")}
       </tbody></table></div>`).join("")}
-    <p class="muted" style="margin:8px 14px 12px">추가점수가 하나로 정해지면 이 칸에 자동으로 입력됩니다. 모두 같으면 숫자 하나만 입력됩니다. 직접 "보스번호:점수"(쉼표로 구분, 숫자 하나면 모든 보스 공통)로 고치면 그 값으로 격추점을 다시 계산합니다. 지정하지 않은 보스는 0~7000(500 단위) 중에서 찾습니다.</p></section>`;
+    <p class="muted" style="margin:8px 14px 12px">추가점수가 하나로 정해지면 이 칸에 자동으로 입력됩니다. 모두 같으면 숫자 하나만 입력됩니다. 직접 "보스번호:점수"(쉼표로 구분, 숫자 하나면 모든 보스 공통)로 고치면 그 값으로 격추점을 다시 계산합니다. 지정하지 않은 보스는 0~7000(500 단위) 중에서 찾습니다. 요약표에는 길드원마다 "요약표 표시"에서 고른 격추점 하나가 보이며, 직접 입력한 격추점도 고를 수 있습니다.</p>`}</section>`;
 }
 
 function ensureRivalDraft() {
@@ -819,7 +838,7 @@ function renderRivals() {
     ${selected ? "" : rivalOcrPanel(guilds)}
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">보스별 길드 점수 요약</h2><span class="chip">${guilds.length}개 길드</span>${guilds.map((guild, gi) => `<span class="chip">${escapeHtml(guild.name || `길드 ${gi + 1}`)} ${guild.members.length}명</span>`).join("")}</div>
       <div class="table-wrap"><table class="record-table"><thead><tr><th>길드</th><th>예상총점</th><th>합계</th>${bossHeadEdit}</tr></thead><tbody>
-      ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${rivalFoldButton(guild, gi, "s")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td></td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}</tr>${rivalFolded(guild, gi, "s") ? "" : guild.members.map((member, mi) => `<tr class="rival-member-row"><td class="name-cell" data-ro="mn:${gi}:${mi}">${rivalNameHtml(member, data)}</td><td class="est-cell" data-ro="mx:${gi}:${mi}">${escapeHtml(rivalTotalText(member, data)) || "-"}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td>${RIVAL_BOSSES.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}</tr>`).join("")}`).join("")}
+      ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${rivalFoldButton(guild, gi, "s")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="est-cell" data-ro="gx:${gi}"><strong>${escapeHtml(rivalGuildTotalText(guild, data))}</strong></td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}</tr>${rivalFolded(guild, gi, "s") ? "" : guild.members.map((member, mi) => `<tr class="rival-member-row"><td class="name-cell" data-ro="mn:${gi}:${mi}">${rivalNameHtml(member, data)}</td><td class="est-cell" data-ro="mx:${gi}:${mi}">${escapeHtml(rivalTotalText(member, data)) || "-"}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td>${RIVAL_BOSSES.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}</tr>`).join("")}`).join("")}
       </tbody></table></div></section>
     ${rivalEstimatePanel(guilds, data, selected)}
     ${guilds.map((guild, gi) => `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 style="display:flex;align-items:center;gap:6px">${rivalFoldButton(guild, gi, "i")}<input type="text" class="guild-name-input" value="${escapeHtml(guild.name)}" placeholder="길드명" data-rival-guild="${gi}" data-rival-prop="name" aria-label="길드명" ${dis}></h2><span class="chip">${guild.members.length}명</span>${rivalFolded(guild, gi, "i") ? `<span class="chip">합계 ${formatNumber(rivalGuildTotal(guild))}</span>` : ""}${selected ? "" : `<div class="toolbar-right"><button class="button button-secondary button-small" data-action="add-rival-member" data-guild="${gi}">＋ 닉네임 추가</button><button class="button button-danger button-small" data-action="remove-rival-guild" data-guild="${gi}">길드 삭제</button></div>`}</div>
@@ -1097,6 +1116,8 @@ function updateRivalOutputs() {
     if (type === "gt") el.textContent = formatNumber(rivalGuildTotal(guild));
     if (type === "ms") { const value = rivalScore(guild.members[Number(extra)], Number(boss)); el.textContent = value ? formatNumber(value) : "-"; }
     if (type === "mn" && guild.members[Number(extra)]) el.innerHTML = rivalNameHtml(guild.members[Number(extra)], state.rivalDraft);
+    if (type === "gx") el.innerHTML = `<strong>${escapeHtml(rivalGuildTotalText(guild, state.rivalDraft))}</strong>`;
+    if (type === "sp" && guild.members[Number(extra)] && !el.contains(document.activeElement)) el.innerHTML = rivalPickSelect(guild.members[Number(extra)], state.rivalDraft, Number(gi), Number(extra), false);
     if (type === "mx" && guild.members[Number(extra)]) el.textContent = rivalTotalText(guild.members[Number(extra)], state.rivalDraft) || "-";
     if (type === "mt") el.textContent = formatNumber(rivalMemberTotal(guild.members[Number(extra)]));
     if (type === "est" && guild.members[Number(extra)]) {
@@ -1512,6 +1533,8 @@ document.addEventListener("input", event => {
       const member = guild.members[Number(target.dataset.rivalMember)];
       if (target.dataset.rivalExtra) { member.extraText = target.value; updateRivalOutputs(); }
       else if (target.dataset.rivalPick !== undefined) { (member.picks ||= {})[RIVAL_REGIONS[Number(target.dataset.rivalPick)]] = Number(target.value) || null; updateRivalOutputs(); }
+      else if (target.dataset.rivalManualkill) { member.manualKill = target.value === "" ? "" : number(target.value); updateRivalOutputs(); }
+      else if (target.dataset.rivalSummary) { member.summaryPick = target.value; updateRivalOutputs(); }
       else if (target.dataset.rivalSeconds) { member.seconds = number(target.value); updateRivalOutputs(); }
       else if (target.dataset.rivalBoss) { member.scores[target.dataset.rivalBoss] = number(target.value); updateRivalOutputs(); }
       else { member[target.dataset.rivalProp] = target.value; updateRivalOutputs(); }
