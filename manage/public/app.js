@@ -393,7 +393,7 @@ function renderStrategy() {
         <div class="boss-switch" role="group" aria-label="현재 보스">${Array.from({ length: 10 }, (_, index) => `<button class="boss-choice ${boss === index + 1 ? "active" : ""}" data-action="select-boss" data-boss="${index + 1}" type="button" ${viewing ? "disabled" : ""}>B${index + 1}</button>`).join("")}<button class="boss-choice boss-choice-mob ${boss === "mob" ? "active" : ""}" data-action="select-boss" data-boss="mob" type="button" ${viewing ? "disabled" : ""}>일몹</button></div>
       </div>
       <div class="toolbar-right">
-        ${viewing ? `<button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button><button class="button button-primary" data-action="copy-history" data-kind="strategy">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-member">＋ 참가자 추가</button><span class="import-time">${state.lastImportAt ? `마지막 불러옴 ${formatKst(state.lastImportAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "불러온 시각 없음"}</span><button class="button button-secondary" data-action="import-kills">↻ 격추 불러오기</button><button class="button button-secondary" data-action="save-settings">기본정보 저장</button><span class="import-time" id="draft-status">임시저장 시 모두 같은 화면을 봅니다</span><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-strategy">전략 기록 저장</button>`}
+        ${viewing ? `<button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button><button class="button button-primary" data-action="copy-history" data-kind="strategy">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-member">＋ 참가자 추가</button><span class="import-time">${state.lastImportAt ? `마지막 불러옴 ${formatKst(state.lastImportAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "불러온 시각 없음"}</span><button class="button button-secondary" data-action="import-kills">↻ 격추 불러오기</button><span class="import-time" id="draft-status">임시저장 시 모두 같은 화면을 봅니다</span><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-strategy">전략 기록 저장</button><button class="button button-secondary" data-action="new-strategy">새 기록 작성</button>`}
       </div>
     </div>
     ${viewing ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(state.strategyView.title)}</div>` : ""}
@@ -699,7 +699,7 @@ function renderRivals() {
     ? `<th>B${boss}<small class="boss-name">${nameText(boss)}</small></th>`
     : `<th>B${boss}<input type="text" class="boss-name-input" value="${nameText(boss)}" placeholder="보스 이름" data-rival-bossname="${boss}" aria-label="B${boss} 보스 이름"></th>`).join("");
   pageContent.innerHTML = `
-    <div class="toolbar"><div class="toolbar-left"><label class="field-label">균격 날짜<input class="date-input" type="date" data-rival-field="date" value="${escapeHtml(data.date || dateToday())}" ${dis}></label><label class="field-label" style="min-width:190px">제목<input type="text" data-rival-field="title" value="${escapeHtml(data.title || "")}" placeholder="예: 12월 5일 균격" ${dis}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="rivals">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="rivals">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-rival-guild">＋ 길드 추가</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-rivals">기록 저장</button>`}</div></div>
+    <div class="toolbar"><div class="toolbar-left"><label class="field-label">균격 날짜<input class="date-input" type="date" data-rival-field="date" value="${escapeHtml(data.date || dateToday())}" ${dis}></label><label class="field-label" style="min-width:190px">제목<input type="text" data-rival-field="title" value="${escapeHtml(data.title || "")}" placeholder="예: 12월 5일 균격" ${dis}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="back-current" data-kind="rivals">현재 입력으로 돌아가기</button><button class="button button-secondary" data-action="snapshot-current" data-kind="rivals">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="rivals">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-rival-guild">＋ 길드 추가</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-rivals">기록 저장</button>`}</div></div>
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
     ${selected ? "" : rivalOcrPanel(guilds)}
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">보스별 길드 점수 요약</h2><span class="chip">${guilds.length}개 길드</span>${guilds.map((guild, gi) => `<span class="chip">${escapeHtml(guild.name || `길드 ${gi + 1}`)} ${guild.members.length}명</span>`).join("")}</div>
@@ -1186,12 +1186,16 @@ document.addEventListener("click", async event => {
       const date = pageContent.querySelector("#strategy-date").value || dateToday();
       const payload = { members: state.members, boss: state.strategyBoss, times: state.strategyTimes };
       await saveSnapshot("strategy", date, payload, date);
-      // 저장 후에는 보스 시간·오더대기를 초기화해 새로 작성한다 (참가자 기본정보는 유지)
+      showToast("전략표를 날짜 기록으로 저장했습니다. 새로 작성하려면 '새 기록 작성'을 누르세요.");
+    }
+    if (action === "new-strategy") {
+      if (!window.confirm("입력 중인 보스 시간과 오더대기를 초기화하고 새로 작성합니다. 계속할까요?")) return;
       state.strategyTimes = {};
       state.strategyBoss = 1;
       try { await putDraft("strategy", { boss: 1, times: {} }); } catch { /* 다음 임시저장 때 덮어쓴다 */ }
-      renderStrategy(); showToast("전략표를 날짜 기록으로 저장했습니다. 새 전략표를 작성할 수 있습니다.");
+      renderStrategy(); showToast("새 전략표를 작성할 수 있습니다.");
     }
+    if (action === "back-current") { state.historySelection[button.dataset.kind] = null; render(); }
     if (action === "strategy-current") { state.strategyView = null; renderStrategy(); }
     if (action === "open-history") {
       const snapshot = getSnapshot(button.dataset.kind, button.dataset.id);
