@@ -684,7 +684,8 @@ const rivalGuildTotal = guild => RIVAL_BOSSES.reduce((sum, boss) => sum + rivalG
 
 // ── 격추점 예상 ──
 // 보스 점수 = 추가점수(0~7000, 500 단위) + 웨이브 수 × (100 + 격추점) × 10, 격추점 = 프로필 + 지역 + 6.
-// 같은 지역 보스의 점수들이 모두 맞아떨어지는 (100+격추점) 값을 역으로 찾는다.
+// 같은 지역 보스의 점수들이 모두 맞아떨어지는 (100+격추점) 값을 역으로 찾는다. 격추점은 20~420 범위.
+// 예상 총점 = (100 + 격추점) × 1.09 × 10 × 초 (기본 1200초, 길드원별로 수정 가능).
 const RIVAL_REGIONS = ["늑대", "고양이", "해적", "음식"];
 const RIVAL_EXTRA_STEPS = Array.from({ length: 15 }, (_, i) => i * 500);
 const RIVAL_MAX_WAVES = 1500;
@@ -707,7 +708,7 @@ function rivalWaveCandidates(entries) {
   const key = JSON.stringify(entries.map(e => [e.score, e.extra]));
   if (estimateMemo.has(key)) return estimateMemo.get(key);
   const found = [];
-  for (let base = 106; base <= 5000; base++) if (entries.every(e => waveMatch(e.score, e.extra, base * 10))) found.push(base);
+  for (let base = 120; base <= 520; base++) if (entries.every(e => waveMatch(e.score, e.extra, base * 10))) found.push(base);
   if (estimateMemo.size > 500) estimateMemo.clear();
   estimateMemo.set(key, found);
   return found;
@@ -721,16 +722,19 @@ function rivalEstimateCell(member, region, data) {
   const found = rivalWaveCandidates(entries);
   if (!found.length) return { text: "불일치", title: "점수가 계산식과 맞지 않습니다. 점수나 추가점수를 확인해 주세요" };
   if (found.length > 6) return { text: "추정 불가", title: `점수가 부족해 후보가 ${found.length}개입니다. 같은 지역 보스 점수를 더 입력하거나 추가점수를 지정해 주세요` };
+  const seconds = number(member.seconds) > 0 ? number(member.seconds) : 1200;
+  const totals = found.map(base => formatNumber(Math.round(base * 1.09 * 10 * seconds))).join(" / ");
   const detail = entries.map(e => { const m = waveMatch(e.score, e.extra, found[0] * 10); return `B${e.boss}: 추가 ${formatNumber(m.extra)} + ${m.waves}웨이브`; }).join("\n");
-  return { text: found.map(base => formatNumber(base - 100)).join(" / "), title: `웨이브당 ${formatNumber(found[0] * 10)}점 (100 + 격추점 ${found[0] - 100}) × 10\n${detail}` };
+  return { text: found.map(base => formatNumber(base - 100)).join(" / "), total: `${formatNumber(seconds)}초 ${totals}`, title: `웨이브당 ${formatNumber(found[0] * 10)}점 (100 + 격추점 ${found[0] - 100}) × 10\n${detail}` };
 }
+const rivalEstimateHtml = cell => `${escapeHtml(cell.text)}${cell.total ? `<small class="est-total">${escapeHtml(cell.total)}</small>` : ""}`;
 function rivalEstimatePanel(guilds, data, selected) {
   const regions = data.bossRegions || {};
   const dis = selected ? "disabled" : "";
-  return `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">격추점 예상</h2><span class="muted">보스별 지역을 고르면 같은 지역 보스 점수로 격추점(프로필+지역+6)을 역산합니다</span></div>
+  return `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">격추점 예상</h2><span class="muted">보스별 지역을 고르면 같은 지역 보스 점수로 격추점(프로필+지역+6, 20~420)을 역산하고 예상 총점을 보여줍니다</span></div>
     <div class="panel-body"><div class="est-regions">${RIVAL_BOSSES.map(boss => `<label class="field-label">B${boss}${data.bossNames?.[boss] ? ` ${escapeHtml(data.bossNames[boss])}` : ""}<select data-rival-region="${boss}" ${dis}><option value="">미지정</option>${RIVAL_REGIONS.map(r => `<option ${regions[boss] === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>`).join("")}</div></div>
-    ${guilds.map((guild, gi) => `<div class="table-wrap"><table class="record-table"><thead><tr><th>${escapeHtml(guild.name || `길드 ${gi + 1}`)}</th>${RIVAL_REGIONS.map(r => `<th>${r}</th>`).join("")}<th>추가점수 지정</th></tr></thead><tbody>
-      ${guild.members.map((member, mi) => `<tr><td class="name-cell">${escapeHtml(member.name || "(닉네임 없음)")}</td>${RIVAL_REGIONS.map((r, ri) => { const cell = rivalEstimateCell(member, r, data); return `<td class="score-cell" data-ro="est:${gi}:${mi}:${ri}" title="${escapeHtml(cell.title)}">${escapeHtml(cell.text)}</td>`; }).join("")}<td><input type="text" class="extra-input" value="${escapeHtml(member.extraText || "")}" placeholder="예: 2:5500, 3:0" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-extra="1" ${dis} aria-label="추가점수 지정"></td></tr>`).join("")}
+    ${guilds.map((guild, gi) => `<div class="table-wrap"><table class="record-table"><thead><tr><th>${escapeHtml(guild.name || `길드 ${gi + 1}`)}</th>${RIVAL_REGIONS.map(r => `<th>${r}</th>`).join("")}<th>초</th><th>추가점수 지정</th></tr></thead><tbody>
+      ${guild.members.map((member, mi) => `<tr><td class="name-cell">${escapeHtml(member.name || "(닉네임 없음)")}</td>${RIVAL_REGIONS.map((r, ri) => { const cell = rivalEstimateCell(member, r, data); return `<td class="score-cell" data-ro="est:${gi}:${mi}:${ri}" title="${escapeHtml(cell.title)}">${rivalEstimateHtml(cell)}</td>`; }).join("")}<td><input type="number" class="sec-input" min="1" step="1" value="${escapeHtml(member.seconds || 1200)}" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-seconds="1" ${dis} aria-label="초"></td><td><input type="text" class="extra-input" value="${escapeHtml(member.extraText || "")}" placeholder="예: 2:5500, 3:0" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-extra="1" ${dis} aria-label="추가점수 지정"></td></tr>`).join("")}
       </tbody></table></div>`).join("")}
     <p class="muted" style="margin:8px 14px 12px">추가점수는 알 수 있으면 "보스번호:점수"로 지정합니다(쉼표로 구분). 지정하지 않으면 0~7000(500 단위) 중에서 찾습니다. 점수가 부족하면 "추정 불가"로 표시됩니다.</p></section>`;
 }
@@ -1033,7 +1037,7 @@ function updateRivalOutputs() {
     if (type === "mt") el.textContent = formatNumber(rivalMemberTotal(guild.members[Number(extra)]));
     if (type === "est" && guild.members[Number(extra)]) {
       const cell = rivalEstimateCell(guild.members[Number(extra)], RIVAL_REGIONS[Number(boss)], state.rivalDraft);
-      el.textContent = cell.text; el.title = cell.title;
+      el.innerHTML = rivalEstimateHtml(cell); el.title = cell.title;
     }
   });
 }
@@ -1439,6 +1443,7 @@ document.addEventListener("input", event => {
     if (guild && target.dataset.rivalMember !== undefined) {
       const member = guild.members[Number(target.dataset.rivalMember)];
       if (target.dataset.rivalExtra) { member.extraText = target.value; updateRivalOutputs(); }
+      else if (target.dataset.rivalSeconds) { member.seconds = number(target.value); updateRivalOutputs(); }
       else if (target.dataset.rivalBoss) { member.scores[target.dataset.rivalBoss] = number(target.value); updateRivalOutputs(); }
       else { member[target.dataset.rivalProp] = target.value; updateRivalOutputs(); }
     }
