@@ -1083,13 +1083,14 @@ async function importKills() {
   showToast(`동기화 완료 · 프로필 갱신 ${updated}명, 매칭 없음 ${unmatched}명 · 지역 격추 갱신 ${regionUpdated}명${latestKills ? "" : " (격추 기록 없음)"}`);
 }
 
-async function saveSnapshot(kind, title, payload, date = dateToday()) {
+async function saveSnapshot(kind, title, payload, date = dateToday(), keepInput = false) {
   const saved = await api("/api/manager/snapshots", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ kind, date, title, payload })
   });
   await loadSnapshots(kind);
+  if (keepInput) return;
   state.historySelection[kind] = saved.id;
   await clearDraft(kind);
 }
@@ -1231,7 +1232,7 @@ document.addEventListener("click", async event => {
       render();
       showToast("이전 기록을 불러왔습니다. 수정한 뒤 저장하면 새 기록으로 저장됩니다.");
     }
-    if (action === "snapshot-current") { state.historySelection[button.dataset.kind] = null; if (button.dataset.kind === "rewards") state.rewardDraft = null; if (button.dataset.kind === "lottery") state.lotteryDraft = null; if (button.dataset.kind === "rivals") state.rivalDraft = null; if (button.dataset.kind === "attendance" || button.dataset.kind === "kills") state.drafts[button.dataset.kind]._ready = false; render(); }
+    if (action === "snapshot-current") { state.historySelection[button.dataset.kind] = null; if (button.dataset.kind === "rewards") state.rewardDraft = null; if (button.dataset.kind === "lottery") state.lotteryDraft = null; if (button.dataset.kind === "rivals") { state.rivalDraft = null; clearDraft("rivals"); } if (button.dataset.kind === "attendance" || button.dataset.kind === "kills") state.drafts[button.dataset.kind]._ready = false; render(); }
     if (action === "rename-history") {
       const kind = button.dataset.kind, snap = getSnapshot(kind, button.dataset.id);
       const next = prompt("기록 제목을 입력하세요.", snap?.title || "");
@@ -1288,8 +1289,8 @@ document.addEventListener("click", async event => {
     if (action === "save-rivals") {
       const date = state.rivalDraft.date || dateToday();
       const payload = structuredClone(state.rivalDraft);
-      await saveSnapshot("rivals", state.rivalDraft.title.trim() || `타길드 균격 · ${date}`, payload, date);
-      state.rivalDraft = null; renderRivals(); showToast("타길드 격전지 기록을 저장했습니다.");
+      await saveSnapshot("rivals", state.rivalDraft.title.trim() || `타길드 균격 · ${date}`, payload, date, true);
+      showToast("타길드 격전지 기록을 저장했습니다. 새로 작성하려면 '새 기록 작성'을 누르세요.");
     }
     if (action === "add-reward") { state.rewardDraft.rewards.push({ id: makeId(), name: "", quantity: 1 }); renderRewards(); }
     if (action === "remove-reward") { state.rewardDraft.rewards.splice(Number(button.dataset.index), 1); renderRewards(); }
