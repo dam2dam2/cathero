@@ -303,7 +303,9 @@ function absentSummaryText(snapshot) {
   const summary = Array.from({ length: maxMiss }, (_, index) =>
     `${index + 1}회미참: ${members.filter(member => missCount.get(member.id) === index + 1).map(member => member.name).join(", ")}`)
     .filter((line, index) => members.some(member => missCount.get(member.id) === index + 1));
-  return `${String(snapshot.date).replaceAll("-", ".")} 균격\n${lines.join("\n")}${summary.length ? `\n\n${summary.join("\n")}` : ""}`;
+  // 기록명이 날짜 그대로(기본값)면 "2026.12.12 균격", 직접 수정한 기록명이면 그대로 첫 줄에 사용한다.
+  const heading = !snapshot.title || snapshot.title === snapshot.date ? `${String(snapshot.date).replaceAll("-", ".")} 균격` : snapshot.title;
+  return `${heading}\n${lines.join("\n")}${summary.length ? `\n\n${summary.join("\n")}` : ""}`;
 }
 
 function renderStrategySummary(snapshot) {
@@ -341,7 +343,7 @@ function renderStrategySummary(snapshot) {
       <div class="metric"><div class="metric-label">전체 보스 점수</div><div class="metric-value">${formatNumber(rows.reduce((sum, row) => sum + row.bossValues.reduce((value, item) => value + item.score, 0), 0))}</div></div>
     </div>
     <section class="panel">
-      <div class="panel-header"><h2>${escapeHtml(snapshot.date)} 보스별 전략 요약</h2><span class="chip">읽기 전용</span></div>
+      <div class="panel-header"><h2>${escapeHtml(snapshot.title || snapshot.date)} 보스별 전략 요약</h2><span class="chip">읽기 전용</span></div>
       ${bossTotals.length ? `<div class="table-wrap"><table class="strategy-summary-table"><thead>
         <tr><th rowspan="2">닉네임</th>${bossTotals.map(item => `<th colspan="2" class="${item.mob ? "mob-col" : ""}">${bossLabel(item.boss)}</th>`).join("")}<th rowspan="2">총 사용시간</th><th rowspan="2">총 점수</th></tr>
         <tr>${bossTotals.map(item => `<th class="${item.mob ? "mob-col" : ""}">시간</th><th class="${item.mob ? "mob-col" : ""}">점수</th>`).join("")}</tr>
