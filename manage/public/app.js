@@ -8,6 +8,9 @@ const pages = {
 };
 const snapshotKinds = ["strategy", "attendance", "kills", "rewards", "lottery", "rivals"];
 const pageContent = document.querySelector("#page-content");
+function loadRivalFolded() {
+  try { const saved = JSON.parse(localStorage.getItem("cathero-manager-rival-folded") || "{}"); return saved && typeof saved === "object" ? saved : {}; } catch { return {}; }
+}
 function loadStrategySort() {
   try {
     const raw = localStorage.getItem("cathero-manager-strategy-sort");
@@ -22,7 +25,7 @@ const state = {
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
   historySelection: {}, drafts: { attendance: {}, kills: {} },
-  draftUpdatedAt: "", rewardDraft: null, lotteryDraft: null, rivalDraft: null, toastTimer: null, rivalFolded: {}, rivalOcr: { boss: 1, guild: "", log: [], busy: false }
+  draftUpdatedAt: "", rewardDraft: null, lotteryDraft: null, rivalDraft: null, toastTimer: null, rivalFolded: loadRivalFolded(), rivalOcr: { boss: 1, guild: "", log: [], busy: false }
 };
 
 const KST = "Asia/Seoul";
@@ -1433,6 +1436,7 @@ document.addEventListener("click", async event => {
     if (action === "toggle-rival-fold") {
       const k = `${button.dataset.scope}:${button.dataset.key}`;
       if (state.rivalFolded[k]) delete state.rivalFolded[k]; else state.rivalFolded[k] = true;
+      try { localStorage.setItem("cathero-manager-rival-folded", JSON.stringify(state.rivalFolded)); } catch { /* 저장 불가 시 무시 */ }
       renderRivals();
     }
     if (action === "add-kill-member") {
