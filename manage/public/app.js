@@ -798,11 +798,53 @@ function cropVariant(bitmap, scale, box, zoom, mode) {
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height), px = image.data;
   for (let i = 0; i < px.length; i += 4) {
     const v = px[i];
-    const out = mode === "inv" ? 255 - v : (v > mode ? 0 : 255); // 숫자 모드는 임계값 이상을 검정(글자)으로
+    const out = mode === "inv" ? 255 - v : (v > mode ? 0 : 255); // 임계값 이상(밝은 글자)을 검정으로
     px[i] = px[i + 1] = px[i + 2] = out;
   }
   ctx.putImageData(image, 0, 0);
   return canvas;
+}
+
+// 순위 카드의 위·아래 테두리(어두운 선)를 찾아 줄 위치를 자동으로 잡는다. (1080 기준 좌표 반환)
+function detectRivalRows(bitmap, scale) {
+  const y0 = Math.round(1090 * scale), y1 = Math.min(bitmap.height, Math.round(2100 * scale));
+  const x0 = Math.round(96 * scale), w = Math.max(1, Math.round(28 * scale));
+  if (y1 - y0 < 50 || x0 + w > bitmap.width) return [];
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = y1 - y0;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(bitmap, x0, y0, w, y1 - y0, 0, 0, w, y1 - y0);
+  const data = ctx.getImageData(0, 0, w, y1 - y0).data;
+  const lum = [];
+  for (let y = 0; y < y1 - y0; y++) {
+    let sum = 0;
+    for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; sum += data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114; }
+    lum.push(sum / w);
+  }
+  const sorted = [...lum].sort((a, b) => a - b);
+  const threshold = Math.min(26, sorted[Math.floor(sorted.length * 0.5)] * 0.7);
+  const lines = [];
+  let start = null;
+  lum.forEach((value, index) => {
+    if (value < threshold && start === null) start = index;
+    if ((value >= threshold || index === lum.length - 1) && start !== null) { lines.push((y0 + (start + index - 1) / 2) / scale); start = null; }
+  });
+  const rows = [];
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const height = lines[i + 1] - lines[i];
+    if (height > 125 && height < 160) { rows.push(lines[i]); i++; }
+  }
+  return rows;
+}
+
+// 점수 후보 중 "1,234,567" 형식에 맞는 값을 다수결로 고른다
+function pickScore(candidates) {
+  const valid = candidates.filter(text => /^\d{1,3}(,\d{3})*$/.test(text));
+  const pool = valid.length ? valid : candidates.filter(text => /\d/.test(text));
+  const counts = new Map();
+  pool.forEach(text => counts.set(text, (counts.get(text) || 0) + 1));
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0];
+  return top ? Number(top[0].replace(/[^0-9]/g, "")) : 0;
 }
 
 async function runRivalOcr() {
@@ -815,14 +857,14 @@ async function runRivalOcr() {
   const status = text => { const el = pageContent.querySelector("#ocr-status"); if (el) el.textContent = text; };
   ocr.busy = true; ocr.log = [];
   renderRivals();
-  let textWorker, guildWorker, digitWorker;
+  let textWorker, mixedWorker, digitWorker;
   try {
     status("OCR 엔진을 불러오는 중... (처음에는 시간이 걸립니다)");
     const Tesseract = await loadTesseract();
     textWorker = await Tesseract.createWorker("kor");
     await textWorker.setParameters({ tessedit_pageseg_mode: "7" });
-    guildWorker = await Tesseract.createWorker("kor+eng");
-    await guildWorker.setParameters({ tessedit_pageseg_mode: "7" });
+    mixedWorker = await Tesseract.createWorker("kor+eng");
+    await mixedWorker.setParameters({ tessedit_pageseg_mode: "7" });
     digitWorker = await Tesseract.createWorker("eng");
     await digitWorker.setParameters({ tessedit_pageseg_mode: "7", tessedit_char_whitelist: "0123456789," });
     const L = OCR_LAYOUT;
@@ -831,50 +873,69 @@ async function runRivalOcr() {
       status(`${label} 읽는 중... (${fileIndex + 1}/${files.length})`);
       const bitmap = await createImageBitmap(file);
       const scale = bitmap.width / 1080;
-      // 길드 결정
-      let guildIndex = ocr.guild === "" ? -1 : Number(ocr.guild);
+      // 길드 결정: 직접 선택한 길드가 있으면 그대로 사용
+      let guildIndex = ocr.guild === "" || draft.guilds[Number(ocr.guild)] === undefined ? -1 : Number(ocr.guild);
       if (guildIndex < 0) {
-        const guildText = (await guildWorker.recognize(cropCanvas(bitmap, scale, L.guild, 3))).data.text.trim();
+        const guildText = (await mixedWorker.recognize(cropCanvas(bitmap, scale, L.guild, 3))).data.text.trim();
         const ranked = draft.guilds.map((guild, gi) => ({ gi, score: guildSimilarity(guildText, guild.name) })).sort((a, b) => b.score - a.score);
         if (ranked[0].score >= 0.5) guildIndex = ranked[0].gi;
         else if (draft.guilds.length === 1) guildIndex = 0;
-        else { ocr.log.push(`${label}: 길드를 찾지 못했습니다 (읽은 값: "${guildText}"). 길드를 직접 선택해 다시 시도해 주세요.`); continue; }
+        else { ocr.log.push(`${label}: 길드를 찾지 못했습니다 (읽은 값: "${guildText}"). 위에서 길드를 직접 선택한 뒤 다시 시도해 주세요.`); bitmap.close?.(); continue; }
       }
       const guild = draft.guilds[guildIndex];
       const gname = guild.name || `길드 ${guildIndex + 1}`;
-      const used = new Set();
-      let count = 0;
-      for (let row = 0; row < L.rows; row++) {
-        const top = L.firstTop + L.pitch * row;
-        const scoreText = (await digitWorker.recognize(cropCanvas(bitmap, scale, [L.score[0], top + L.score[1], L.score[2], top + L.score[3]], 2))).data.text;
-        const scoreValue = Number(scoreText.replace(/[^0-9]/g, ""));
-        if (!scoreValue) continue; // 점수가 없으면 순위 '-' 이거나 빈 칸이므로 무시
-        const box = [L.name[0], top + L.name[1], L.name[2], top + L.name[3]];
+      // 줄 위치 자동 감지 (실패하면 기본 레이아웃 사용)
+      let tops = detectRivalRows(bitmap, scale);
+      if (!tops.length) tops = Array.from({ length: L.rows }, (_, row) => L.firstTop + 4 + L.pitch * row);
+      // 1) 줄마다 점수·닉네임 후보 읽기
+      const rows = [];
+      for (const [rowIndex, top] of tops.entries()) {
+        status(`${label} · ${rowIndex + 1}/${tops.length}번째 줄 읽는 중...`);
+        const scoreBox = [L.score[0], top + L.score[1], L.score[2], top + L.score[3]];
+        const scoreTexts = [];
+        for (const mode of ["plain", "inv", 120, 200]) scoreTexts.push((await digitWorker.recognize(cropVariant(bitmap, scale, scoreBox, 2, mode))).data.text.trim());
+        const score = pickScore(scoreTexts);
+        if (!score) continue; // 점수가 없으면 순위 '-' 이거나 빈 칸이므로 무시
+        const nameBox = [L.name[0], top + L.name[1], L.name[2], top + L.name[3]];
         const candidates = [];
         for (const mode of ["plain", "inv", 120, 200]) {
-          const text = (await textWorker.recognize(cropVariant(bitmap, scale, box, 3, mode))).data.text.replace(/[^0-9A-Za-z가-힣]/g, "");
+          const text = (await textWorker.recognize(cropVariant(bitmap, scale, nameBox, 3, mode))).data.text.replace(/[^0-9A-Za-z가-힣]/g, "");
           if (text) candidates.push(text);
         }
-        if (!candidates.length) { ocr.log.push(`${gname}: ${row + 1}번째 줄 닉네임을 읽지 못해 건너뜀 (점수 ${formatNumber(scoreValue)})`); continue; }
-        let best = { mi: -1, score: 0, text: "" };
-        guild.members.forEach((member, mi) => {
-          if (used.has(mi)) return;
-          for (const text of candidates) { const score = nameSimilarity(text, member.name); if (score > best.score) best = { mi, score, text }; }
-        });
-        if (best.mi >= 0 && best.score >= 0.5) {
-          const member = guild.members[best.mi];
-          used.add(best.mi);
+        const mixed = (await mixedWorker.recognize(cropVariant(bitmap, scale, nameBox, 3, "plain"))).data.text.replace(/[^0-9A-Za-z가-힣]/g, "");
+        if (mixed) candidates.push(mixed);
+        rows.push({ rowIndex, score, candidates });
+      }
+      // 2) 전체 줄과 길드원의 유사도를 한꺼번에 비교해 가장 비슷한 쌍부터 확정 (줄 순서에 의존하지 않음)
+      const pairs = [];
+      rows.forEach(row => guild.members.forEach((member, mi) => {
+        let best = 0, text = "";
+        for (const candidate of row.candidates) { const sim = nameSimilarity(candidate, member.name); if (sim > best) { best = sim; text = candidate; } }
+        if (best >= 0.5) pairs.push({ row, mi, sim: best, text });
+      }));
+      pairs.sort((a, b) => b.sim - a.sim);
+      const usedRows = new Set(), usedMembers = new Set(), assigned = new Map();
+      for (const pair of pairs) {
+        if (usedRows.has(pair.row) || usedMembers.has(pair.mi)) continue;
+        usedRows.add(pair.row); usedMembers.add(pair.mi); assigned.set(pair.row, pair);
+      }
+      let count = 0, previous = Infinity;
+      for (const row of rows) {
+        const pair = assigned.get(row);
+        const warn = row.score > previous ? " ⚠ 앞 줄보다 점수가 커서 다시 확인 필요" : "";
+        previous = row.score;
+        if (pair) {
+          const member = guild.members[pair.mi];
           member.scores ||= {};
-          member.scores[boss] = scoreValue;
-          ocr.log.push(`${gname} · B${boss} · ${member.name}${member.name === best.text ? "" : ` (읽은 값 "${best.text}")`} ← ${formatNumber(scoreValue)}`);
+          member.scores[boss] = row.score;
+          ocr.log.push(`${gname} · B${boss} · ${member.name}${member.name === pair.text ? "" : ` (읽은 값 "${pair.text}", 유사도 ${Math.round(pair.sim * 100)}%)`} ← ${formatNumber(row.score)}${warn}`);
         } else {
-          // 한글이 가장 많이 읽힌 후보를 새 닉네임으로 사용
           const hangul = text => (text.match(/[가-힣]/g) || []).length;
-          const cleanName = [...candidates].sort((a, b) => hangul(b) - hangul(a) || b.length - a.length)[0];
+          const name = [...row.candidates].sort((a, b) => hangul(b) - hangul(a) || b.length - a.length)[0] || `(닉네임 미확인 ${row.rowIndex + 1}번째 줄)`;
           const member = newRivalMember();
-          member.name = cleanName; member.scores = { [boss]: scoreValue };
-          guild.members.push(member); used.add(guild.members.length - 1);
-          ocr.log.push(`${gname} · B${boss} · 새 닉네임 "${cleanName}" 추가 ← ${formatNumber(scoreValue)} (닉네임은 직접 확인해 주세요)`);
+          member.name = name; member.scores = { [boss]: row.score };
+          guild.members.push(member);
+          ocr.log.push(`${gname} · B${boss} · 새 닉네임 "${name}" 추가 ← ${formatNumber(row.score)} (후보: ${row.candidates.join(" / ") || "없음"} · 닉네임은 직접 확인해 주세요)${warn}`);
         }
         count++;
       }
@@ -886,7 +947,7 @@ async function runRivalOcr() {
     ocr.log.push(`오류: ${error.message}`);
   } finally {
     await textWorker?.terminate().catch(() => {});
-    await guildWorker?.terminate().catch(() => {});
+    await mixedWorker?.terminate().catch(() => {});
     await digitWorker?.terminate().catch(() => {});
     ocr.busy = false;
     renderRivals();
