@@ -757,8 +757,11 @@ function toJamo(text) {
   }).join("");
 }
 const normName = text => String(text || "").toUpperCase().replace(/[^0-9A-Z가-힣]/g, "");
-function nameSimilarity(a, b) {
-  const x = toJamo(normName(a)), y = toJamo(normName(b));
+function nameSimilarity(a, b, skip = 0) {
+  // skip: 길드원 닉네임이 모두 같은 글자로 시작할 때(예: "뽀○○") 그 공통 접두 글자는 비교에서 뺀다
+  let nx = normName(a), ny = normName(b);
+  if (skip && nx.length > skip && ny.length > skip) { nx = nx.slice(skip); ny = ny.slice(skip); }
+  const x = toJamo(nx), y = toJamo(ny);
   if (!x || !y) return 0;
   if (x === y) return 1;
   const dp = Array.from({ length: x.length + 1 }, (_, i) => [i, ...Array(y.length).fill(0)]);
@@ -907,11 +910,18 @@ async function runRivalOcr() {
         rows.push({ rowIndex, score, candidates });
       }
       // 2) 전체 줄과 길드원의 유사도를 한꺼번에 비교해 가장 비슷한 쌍부터 확정 (줄 순서에 의존하지 않음)
+      // 닉네임 대부분이 같은 글자로 시작하면(예: 전원 "뽀") 그 글자는 비교에서 제외 — 안 그러면 서로 다른 닉네임도 비슷하게 보인다
+      const firstChars = [...guild.members.map(member => normName(member.name)), ...rows.map(row => normName(row.candidates[0] || ""))].filter(Boolean).map(text => text[0]);
+      const freq = new Map(); firstChars.forEach(ch => freq.set(ch, (freq.get(ch) || 0) + 1));
+      const topFreq = Math.max(0, ...freq.values());
+      const skip = firstChars.length >= 4 && topFreq / firstChars.length >= 0.7 ? 1 : 0;
       const pairs = [];
       rows.forEach(row => guild.members.forEach((member, mi) => {
         let best = 0, text = "";
-        for (const candidate of row.candidates) { const sim = nameSimilarity(candidate, member.name); if (sim > best) { best = sim; text = candidate; } }
-        if (best >= 0.5) pairs.push({ row, mi, sim: best, text });
+        for (const candidate of row.candidates) { const sim = nameSimilarity(candidate, member.name, skip); if (sim > best) { best = sim; text = candidate; } }
+        // 이미 같은 점수가 등록된 길드원이면 같은 사람으로 확정 (여러 장의 캡처에 같은 줄이 겹쳐 찍힌 경우)
+        if (member.scores?.[boss] === row.score) pairs.push({ row, mi, sim: 2, text: best >= 0.5 ? text : member.name });
+        else if (best >= 0.6) pairs.push({ row, mi, sim: best, text });
       }));
       pairs.sort((a, b) => b.sim - a.sim);
       const usedRows = new Set(), usedMembers = new Set(), assigned = new Map();
@@ -928,10 +938,12 @@ async function runRivalOcr() {
           const member = guild.members[pair.mi];
           member.scores ||= {};
           member.scores[boss] = row.score;
-          ocr.log.push(`${gname} · B${boss} · ${member.name}${member.name === pair.text ? "" : ` (읽은 값 "${pair.text}", 유사도 ${Math.round(pair.sim * 100)}%)`} ← ${formatNumber(row.score)}${warn}`);
+          ocr.log.push(`${gname} · B${boss} · ${member.name}${member.name === pair.text ? "" : ` (읽은 값 "${pair.text}", ${pair.sim > 1 ? "같은 점수" : `유사도 ${Math.round(pair.sim * 100)}%`})`} ← ${formatNumber(row.score)}${warn}`);
         } else {
+          // 여러 번 읽은 후보 중 가장 많이 같게 읽힌 값을 사용 (동률이면 한글이 많은 쪽)
           const hangul = text => (text.match(/[가-힣]/g) || []).length;
-          const name = [...row.candidates].sort((a, b) => hangul(b) - hangul(a) || b.length - a.length)[0] || `(닉네임 미확인 ${row.rowIndex + 1}번째 줄)`;
+          const votes = new Map(); row.candidates.forEach(text => votes.set(text, (votes.get(text) || 0) + 1));
+          const name = [...votes.entries()].sort((a, b) => b[1] - a[1] || hangul(b[0]) - hangul(a[0]) || a[0].length - b[0].length)[0]?.[0] || `(닉네임 미확인 ${row.rowIndex + 1}번째 줄)`;
           const member = newRivalMember();
           member.name = name; member.scores = { [boss]: row.score };
           guild.members.push(member);
