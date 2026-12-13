@@ -686,7 +686,7 @@ const rivalGuildTotal = guild => RIVAL_BOSSES.reduce((sum, boss) => sum + rivalG
 // 보스 점수 = 추가점수(0~7000, 500 단위) + 웨이브 수 × 1웨이브 점수, 1웨이브 점수 = (100 + 격추점) × 10, 격추점 = 프로필 + 지역 + 6 (20~420 → 1,200~5,200).
 // 같은 지역 보스의 점수들이 모두 맞아떨어지는 (100+격추점) 값을 역으로 찾는다. 격추점은 20~420 범위.
 // 예상 총점 = 1웨이브 점수 × 1.09 × 초 (기본 1200초, 길드원별로 수정 가능).
-const RIVAL_REGIONS = ["늑대", "고양이", "해적", "음식"];
+const RIVAL_REGIONS = ["늑대", "고양이", "해적", "음식", "중앙"]; // 중앙은 지역 격추 0으로 계산 (격추점 = 프로필 + 0 + 6)
 const RIVAL_EXTRA_STEPS = Array.from({ length: 15 }, (_, i) => i * 500);
 const RIVAL_MAX_WAVES = 1500;
 const estimateMemo = new Map();
@@ -739,8 +739,8 @@ function rivalEstimateCell(member, region, data) {
 function rivalMemberEstimates(member, data) {
   return RIVAL_REGIONS.map(region => ({ region, cell: rivalEstimateCell(member, region, data) })).filter(item => item.cell.chosen);
 }
-const rivalKillText = (member, data) => rivalMemberEstimates(member, data).map(({ region, cell }) => `${region} ${killPoint(cell.chosen)}`).join(" · ");
-const rivalTotalText = (member, data) => rivalMemberEstimates(member, data).map(({ region, cell }) => `${region} ${formatNumber(rivalTotalScore(cell.chosen, member))}`).join(" · ");
+const rivalKillText = (member, data) => { const first = rivalMemberEstimates(member, data)[0]; return first ? killPoint(first.cell.chosen) : ""; };
+const rivalTotalText = (member, data) => { const first = rivalMemberEstimates(member, data)[0]; return first ? formatNumber(rivalTotalScore(first.cell.chosen, member)) : ""; };
 const rivalNameHtml = (member, data) => { const kill = rivalKillText(member, data); return `↳ ${escapeHtml(member.name || "(닉네임 없음)")}${kill ? `<small class="est-total">격추점 ${escapeHtml(kill)}</small>` : ""}`; };
 function rivalEstimateHtml(cell, gi, mi, ri, disabled) {
   const select = cell.found?.length > 1
