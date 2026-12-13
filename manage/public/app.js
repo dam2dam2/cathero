@@ -721,9 +721,39 @@ const killPoint = wave => String(Math.round((wave / 10 - 100) * 10) / 10);
 const rivalSeconds = member => (number(member.seconds) > 0 ? number(member.seconds) : 1200);
 const rivalTotalScore = (wave, member) => Math.round(wave * 1.09 * rivalSeconds(member));
 // 지역별 예상: 후보(found) 중 선택한 값(chosen)이 있으면 그것을, 후보가 하나뿐이면 그것을 쓴다.
-function rivalEstimateCell(member, region, data) {
+// 직접 입력한 추가점수만 (자동으로 채운 값은 제외)
+function rivalManualExtras(member) {
+  const auto = member.autoExtras || {};
+  // 숫자 하나만 적으면 모든 보스에 같은 추가점수. 자동 입력된 값이 모두 같아서 하나로 줄인 경우는 자동 값 그대로 둔다.
+  const bare = String(member.extraText || "").trim().match(/^\d+$/);
+  if (bare) {
+    const value = Number(bare[0]), keys = Object.keys(auto);
+    if (keys.length && keys.every(boss => auto[boss] === value)) return {};
+    return Object.fromEntries(RIVAL_BOSSES.map(boss => [boss, value]));
+  }
+  const all = parseRivalExtras(member.extraText);
+  return Object.fromEntries(Object.entries(all).filter(([boss, value]) => auto[boss] !== value));
+}
+// 역산으로 하나로 정해지는 추가점수를 '추가점수 지정' 칸에 자동 입력한다. 직접 입력한 값은 그대로 두고 격추점 계산에 쓴다.
+function syncRivalAutoExtras(member, data) {
+  const manual = rivalManualExtras(member), auto = {};
+  RIVAL_REGIONS.forEach(region => {
+    const cell = rivalEstimateCell(member, region, data, manual);
+    (cell.options || []).forEach(e => { if (e.extra === null && e.options.length === 1) auto[e.boss] = e.options[0]; });
+  });
+  member.autoExtras = auto;
+  if (/^\d+$/.test(String(member.extraText || "").trim()) && Object.keys(manual).length) return; // 직접 입력한 공통 추가점수는 그대로 둔다
+  const merged = { ...auto, ...manual };
+  const keys = Object.keys(merged).sort((a, b) => a - b);
+  const sameAuto = !Object.keys(manual).length && keys.length > 1 && keys.every(boss => merged[boss] === merged[keys[0]]);
+  member.extraText = sameAuto ? String(merged[keys[0]]) : keys.map(boss => `${boss}:${merged[boss]}`).join(", ");
+}
+function syncAllRivalAutoExtras(data) {
+  (data.guilds || []).forEach(guild => guild.members.forEach(member => syncRivalAutoExtras(member, data)));
+}
+function rivalEstimateCell(member, region, data, manualExtras = rivalManualExtras(member)) {
   const regions = data.bossRegions || {};
-  const extras = parseRivalExtras(member.extraText);
+  const extras = manualExtras;
   const entries = RIVAL_BOSSES.filter(boss => regions[boss] === region && rivalScore(member, boss) > 0)
     .map(boss => ({ boss, score: rivalScore(member, boss), extra: extras[boss] ?? null }));
   if (!entries.length) return { text: "-", title: "해당 지역 보스 점수가 없습니다", found: [] };
@@ -734,11 +764,10 @@ function rivalEstimateCell(member, region, data) {
   const chosen = found.includes(picked) ? picked : (found.length === 1 ? found[0] : null);
   const options = chosen ? entries.map(e => ({ ...e, options: rivalExtraOptions(e.score, e.extra, chosen) })) : [];
   // 추가점수가 하나로 정해지는 보스는 예측값으로 보여준다 (직접 지정한 값은 그대로 사용)
-  const predicted = options.filter(e => e.options.length === 1).map(e => `B${e.boss} ${formatNumber(e.options[0])}${e.extra !== null ? "(지정)" : ""}`);
   const detail = options.map(e => e.options.length === 1 ? `B${e.boss}: 추가 ${formatNumber(e.options[0])} + ${(e.score - e.options[0]) / chosen}웨이브` : `B${e.boss}: 추가점수 후보 ${e.options.map(formatNumber).join(" / ")}`).join("\n");
   return {
     found, chosen, text: chosen ? `격추점 ${killPoint(chosen)}` : `후보 ${found.length}개 · 선택 필요`,
-    extras: predicted.length ? `추가 ${predicted.join(" · ")}` : "",
+    options,
     total: chosen ? `${formatNumber(rivalSeconds(member))}초 ${formatNumber(rivalTotalScore(chosen, member))}` : "",
     title: chosen ? `1웨이브 ${formatNumber(chosen)}점 = (100 + 격추점) × 10\n${detail}` : "후보 중 하나를 선택해 주세요"
   };
@@ -754,7 +783,7 @@ function rivalEstimateHtml(cell, gi, mi, ri, disabled) {
   const select = cell.found?.length > 1
     ? `<select class="pick-select" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-pick="${ri}" ${disabled ? "disabled" : ""} aria-label="격추점 후보 선택"><option value="">후보 선택</option>${cell.found.map(wave => `<option value="${wave}" ${wave === cell.chosen ? "selected" : ""}>${killPoint(wave)}</option>`).join("")}</select>`
     : "";
-  return `${escapeHtml(cell.text)}${cell.total ? `<small class="est-total">${escapeHtml(cell.total)}</small>` : ""}${cell.extras ? `<small class="est-total">${escapeHtml(cell.extras)}</small>` : ""}${select}`;
+  return `${escapeHtml(cell.text)}${cell.total ? `<small class="est-total">${escapeHtml(cell.total)}</small>` : ""}${select}`;
 }
 function rivalEstimatePanel(guilds, data, selected) {
   const regions = data.bossRegions || {};
@@ -764,7 +793,7 @@ function rivalEstimatePanel(guilds, data, selected) {
     ${guilds.map((guild, gi) => `<div class="table-wrap"><table class="record-table"><thead><tr><th>${escapeHtml(guild.name || `길드 ${gi + 1}`)}</th>${RIVAL_REGIONS.map(r => `<th>${r}</th>`).join("")}<th>초</th><th>추가점수 지정</th></tr></thead><tbody>
       ${guild.members.map((member, mi) => `<tr><td class="name-cell">${escapeHtml(member.name || "(닉네임 없음)")}</td>${RIVAL_REGIONS.map((r, ri) => { const cell = rivalEstimateCell(member, r, data); return `<td class="score-cell" data-ro="est:${gi}:${mi}:${ri}" title="${escapeHtml(cell.title)}">${rivalEstimateHtml(cell, gi, mi, ri, selected)}</td>`; }).join("")}<td><input type="number" class="sec-input" min="1" step="1" value="${escapeHtml(member.seconds || 1200)}" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-seconds="1" ${dis} aria-label="초"></td><td><input type="text" class="extra-input" value="${escapeHtml(member.extraText || "")}" placeholder="예: 2:5500, 3:0" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-extra="1" ${dis} aria-label="추가점수 지정"></td></tr>`).join("")}
       </tbody></table></div>`).join("")}
-    <p class="muted" style="margin:8px 14px 12px">추가점수는 알 수 있으면 "보스번호:점수"로 지정합니다(쉼표로 구분). 지정하지 않으면 0~7000(500 단위) 중에서 찾습니다. 점수가 부족하면 "추정 불가"로 표시됩니다.</p></section>`;
+    <p class="muted" style="margin:8px 14px 12px">추가점수가 하나로 정해지면 이 칸에 자동으로 입력됩니다. 모두 같으면 숫자 하나만 입력됩니다. 직접 "보스번호:점수"(쉼표로 구분, 숫자 하나면 모든 보스 공통)로 고치면 그 값으로 격추점을 다시 계산합니다. 지정하지 않은 보스는 0~7000(500 단위) 중에서 찾습니다.</p></section>`;
 }
 
 function ensureRivalDraft() {
@@ -773,6 +802,7 @@ function ensureRivalDraft() {
 
 function renderRivals() {
   ensureRivalDraft();
+  syncAllRivalAutoExtras(state.rivalDraft);
   const selected = getSnapshot("rivals", state.historySelection.rivals);
   const data = selected ? selected.payload : state.rivalDraft;
   const guilds = data.guilds || [];
@@ -1054,6 +1084,11 @@ async function runRivalOcr() {
 
 function updateRivalOutputs() {
   const guilds = state.rivalDraft.guilds;
+  syncAllRivalAutoExtras(state.rivalDraft);
+  pageContent.querySelectorAll("[data-rival-extra]").forEach(input => {
+    const member = guilds[Number(input.dataset.rivalGuild)]?.members[Number(input.dataset.rivalMember)];
+    if (member && input !== document.activeElement) input.value = member.extraText || "";
+  });
   pageContent.querySelectorAll("[data-ro]").forEach(el => {
     const [type, gi, extra, boss] = el.dataset.ro.split(":");
     const guild = guilds[Number(gi)];
