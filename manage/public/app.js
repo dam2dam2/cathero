@@ -22,7 +22,7 @@ const state = {
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
   historySelection: {}, drafts: { attendance: {}, kills: {} },
-  draftUpdatedAt: "", rewardDraft: null, lotteryDraft: null, rivalDraft: null, toastTimer: null, rivalFolded: {}
+  draftUpdatedAt: "", rewardDraft: null, lotteryDraft: null, rivalDraft: null, toastTimer: null, rivalFolded: {}, rivalOcr: { boss: 1, guild: "", log: [], busy: false }
 };
 
 const KST = "Asia/Seoul";
@@ -692,12 +692,18 @@ function renderRivals() {
   const data = selected ? selected.payload : state.rivalDraft;
   const guilds = data.guilds || [];
   const dis = selected ? "disabled" : "";
-  const bossHead = RIVAL_BOSSES.map(boss => `<th>B${boss}</th>`).join("");
+  const bossNames = data.bossNames || {};
+  const nameText = boss => escapeHtml(bossNames[boss] || "");
+  const bossHead = RIVAL_BOSSES.map(boss => `<th>B${boss}<small class="boss-name" data-boss-name-label="${boss}">${nameText(boss)}</small></th>`).join("");
+  const bossHeadEdit = RIVAL_BOSSES.map(boss => selected
+    ? `<th>B${boss}<small class="boss-name">${nameText(boss)}</small></th>`
+    : `<th>B${boss}<input type="text" class="boss-name-input" value="${nameText(boss)}" placeholder="보스 이름" data-rival-bossname="${boss}" aria-label="B${boss} 보스 이름"></th>`).join("");
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">균격 날짜<input class="date-input" type="date" data-rival-field="date" value="${escapeHtml(data.date || dateToday())}" ${dis}></label><label class="field-label" style="min-width:190px">제목<input type="text" data-rival-field="title" value="${escapeHtml(data.title || "")}" placeholder="예: 12월 5일 균격" ${dis}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="rivals">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="rivals">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-rival-guild">＋ 길드 추가</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-rivals">기록 저장</button>`}</div></div>
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
+    ${selected ? "" : rivalOcrPanel(guilds)}
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">보스별 길드 점수 요약</h2><span class="chip">${guilds.length}개 길드</span>${guilds.map((guild, gi) => `<span class="chip">${escapeHtml(guild.name || `길드 ${gi + 1}`)} ${guild.members.length}명</span>`).join("")}</div>
-      <div class="table-wrap"><table class="record-table"><thead><tr><th>길드</th><th>합계</th>${bossHead}</tr></thead><tbody>
+      <div class="table-wrap"><table class="record-table"><thead><tr><th>길드</th><th>합계</th>${bossHeadEdit}</tr></thead><tbody>
       ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${rivalFoldButton(guild, gi, "s")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}</tr>${rivalFolded(guild, gi, "s") ? "" : guild.members.map((member, mi) => `<tr class="rival-member-row"><td class="name-cell" data-ro="mn:${gi}:${mi}">↳ ${escapeHtml(member.name || "(닉네임 없음)")}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td>${RIVAL_BOSSES.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}</tr>`).join("")}`).join("")}
       </tbody></table></div></section>
     ${guilds.map((guild, gi) => `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 style="display:flex;align-items:center;gap:6px">${rivalFoldButton(guild, gi, "i")}<input type="text" class="guild-name-input" value="${escapeHtml(guild.name)}" placeholder="길드명" data-rival-guild="${gi}" data-rival-prop="name" aria-label="길드명" ${dis}></h2><span class="chip">${guild.members.length}명</span>${rivalFolded(guild, gi, "i") ? `<span class="chip">합계 ${formatNumber(rivalGuildTotal(guild))}</span>` : ""}${selected ? "" : `<div class="toolbar-right"><button class="button button-secondary button-small" data-action="add-rival-member" data-guild="${gi}">＋ 닉네임 추가</button><button class="button button-danger button-small" data-action="remove-rival-guild" data-guild="${gi}">길드 삭제</button></div>`}</div>
@@ -706,6 +712,185 @@ function renderRivals() {
       <tr class="summary-total"><th>길드 합계</th><td class="score-cell" data-ro="gt:${gi}">${formatNumber(rivalGuildTotal(guild))}</td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}${selected ? "" : "<td></td>"}</tr>
       </tbody></table></div>`}</section>`).join("")}
     ${recordHistory("rivals")}`;
+}
+
+// ── 순위 이미지(OCR)로 타길드 보스 점수 자동 등록 ──
+// 게임의 "길드 내 순위" 화면 캡처(1080 기준 비율 레이아웃)에서 길드명·닉네임·점수를 읽는다.
+// 점수(숫자)는 정확히 읽히지만 닉네임·길드명은 OCR 오차가 있어 기존 이름과의 유사도로 매칭한다.
+const OCR_LAYOUT = { guild: [435, 893, 745, 952], firstTop: 1156, pitch: 160, rows: 5, name: [370, 10, 700, 80], score: [740, 40, 990, 110] };
+function rivalOcrPanel(guilds) {
+  const ocr = state.rivalOcr;
+  return `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">순위 이미지로 점수 등록</h2><span class="muted">보스와 이미지를 고르면 길드 내 순위 화면에서 점수를 읽어 등록합니다</span></div>
+    <div class="panel-body"><div class="ocr-form">
+      <label class="field-label">보스<select data-ocr-field="boss" ${ocr.busy ? "disabled" : ""}>${RIVAL_BOSSES.map(boss => `<option value="${boss}" ${Number(ocr.boss) === boss ? "selected" : ""}>B${boss}</option>`).join("")}</select></label>
+      <label class="field-label">길드<select data-ocr-field="guild" ${ocr.busy ? "disabled" : ""}><option value="">이미지에서 자동 인식</option>${guilds.map((guild, gi) => `<option value="${gi}" ${String(ocr.guild) === String(gi) ? "selected" : ""}>${escapeHtml(guild.name || `길드 ${gi + 1}`)}</option>`).join("")}</select></label>
+      <label class="field-label ocr-files">이미지 (여러 장 가능)<input type="file" id="ocr-files" accept="image/*" multiple ${ocr.busy ? "disabled" : ""}></label>
+      <button class="button button-primary" data-action="run-rival-ocr" ${ocr.busy ? "disabled" : ""}>이미지 읽어 점수 등록</button>
+    </div>
+    <div id="ocr-status" class="muted" style="margin-top:8px">${ocr.busy ? "처리 중..." : ""}</div>
+    ${ocr.log.length ? `<ul class="ocr-log">${ocr.log.map(line => `<li>${escapeHtml(line)}</li>`).join("")}</ul>` : ""}</div></section>`;
+}
+
+let tesseractPromise = null;
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  tesseractPromise ||= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+    script.onload = () => resolve(window.Tesseract);
+    script.onerror = () => { tesseractPromise = null; reject(new Error("OCR 라이브러리를 불러오지 못했습니다. 네트워크를 확인해 주세요.")); };
+    document.head.appendChild(script);
+  });
+  return tesseractPromise;
+}
+
+// 한글을 자모로 풀어 편집거리로 비교 (OCR 오인식에 강하게)
+function toJamo(text) {
+  return [...String(text).normalize("NFC")].map(ch => {
+    const code = ch.charCodeAt(0);
+    if (code < 0xAC00 || code > 0xD7A3) return ch;
+    const n = code - 0xAC00;
+    const cho = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"[Math.floor(n / 588)];
+    const jung = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"[Math.floor((n % 588) / 28)];
+    const jong = ["", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ", "ㄿ", "ㅀ", "ㅁ", "ㅂ", "ㅄ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ"][n % 28];
+    return cho + jung + jong;
+  }).join("");
+}
+const normName = text => String(text || "").toUpperCase().replace(/[^0-9A-Z가-힣]/g, "");
+function nameSimilarity(a, b) {
+  const x = toJamo(normName(a)), y = toJamo(normName(b));
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  const dp = Array.from({ length: x.length + 1 }, (_, i) => [i, ...Array(y.length).fill(0)]);
+  for (let j = 1; j <= y.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= x.length; i++) for (let j = 1; j <= y.length; j++)
+    dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+  return 1 - dp[x.length][y.length] / Math.max(x.length, y.length);
+}
+function guildSimilarity(ocrText, guildName) {
+  const name = String(guildName || "");
+  const tag = (name.match(/\[([^\]]+)\]/) || [])[1];
+  const bare = name.replace(/\[[^\]]*\]/, "");
+  const text = String(ocrText || "").replace(/길드\s*내\s*순위.*/, "");
+  let score = Math.max(nameSimilarity(text, name), bare ? nameSimilarity(text, bare) : 0);
+  if (tag && normName(text).includes(normName(tag))) score = Math.max(score, 0.6 + 0.4 * nameSimilarity(text, name));
+  return score;
+}
+
+function cropCanvas(bitmap, scale, box, zoom) {
+  const [x1, y1, x2, y2] = box;
+  const sx = Math.max(0, Math.round(x1 * scale)), sy = Math.max(0, Math.round(y1 * scale));
+  const sw = Math.min(bitmap.width - sx, Math.round((x2 - x1) * scale)), sh = Math.min(bitmap.height - sy, Math.round((y2 - y1) * scale));
+  const canvas = document.createElement("canvas");
+  if (sw <= 0 || sh <= 0) { canvas.width = canvas.height = 1; return canvas; }
+  canvas.width = Math.round(sw * zoom); canvas.height = Math.round(sh * zoom);
+  const ctx = canvas.getContext("2d");
+  ctx.filter = "grayscale(1) contrast(1.5)";
+  ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+// 같은 영역을 밝기 기준을 달리해 여러 번 읽어 가장 알맞은 후보를 고른다 (모드: plain / inv / 임계값)
+function cropVariant(bitmap, scale, box, zoom, mode) {
+  const canvas = cropCanvas(bitmap, scale, box, zoom);
+  if (mode === "plain") return canvas;
+  const ctx = canvas.getContext("2d");
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height), px = image.data;
+  for (let i = 0; i < px.length; i += 4) {
+    const v = px[i];
+    const out = mode === "inv" ? 255 - v : (v > mode ? 0 : 255); // 숫자 모드는 임계값 이상을 검정(글자)으로
+    px[i] = px[i + 1] = px[i + 2] = out;
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
+async function runRivalOcr() {
+  const ocr = state.rivalOcr;
+  const files = [...(pageContent.querySelector("#ocr-files")?.files || [])];
+  if (!files.length) return showToast("순위 이미지를 먼저 선택해 주세요.");
+  const draft = state.rivalDraft;
+  if (!draft?.guilds?.length) return showToast("먼저 길드를 추가해 주세요.");
+  const boss = Number(ocr.boss) || 1;
+  const status = text => { const el = pageContent.querySelector("#ocr-status"); if (el) el.textContent = text; };
+  ocr.busy = true; ocr.log = [];
+  renderRivals();
+  let textWorker, guildWorker, digitWorker;
+  try {
+    status("OCR 엔진을 불러오는 중... (처음에는 시간이 걸립니다)");
+    const Tesseract = await loadTesseract();
+    textWorker = await Tesseract.createWorker("kor");
+    await textWorker.setParameters({ tessedit_pageseg_mode: "7" });
+    guildWorker = await Tesseract.createWorker("kor+eng");
+    await guildWorker.setParameters({ tessedit_pageseg_mode: "7" });
+    digitWorker = await Tesseract.createWorker("eng");
+    await digitWorker.setParameters({ tessedit_pageseg_mode: "7", tessedit_char_whitelist: "0123456789," });
+    const L = OCR_LAYOUT;
+    for (const [fileIndex, file] of files.entries()) {
+      const label = `${fileIndex + 1}번째 이미지(${file.name})`;
+      status(`${label} 읽는 중... (${fileIndex + 1}/${files.length})`);
+      const bitmap = await createImageBitmap(file);
+      const scale = bitmap.width / 1080;
+      // 길드 결정
+      let guildIndex = ocr.guild === "" ? -1 : Number(ocr.guild);
+      if (guildIndex < 0) {
+        const guildText = (await guildWorker.recognize(cropCanvas(bitmap, scale, L.guild, 3))).data.text.trim();
+        const ranked = draft.guilds.map((guild, gi) => ({ gi, score: guildSimilarity(guildText, guild.name) })).sort((a, b) => b.score - a.score);
+        if (ranked[0].score >= 0.5) guildIndex = ranked[0].gi;
+        else if (draft.guilds.length === 1) guildIndex = 0;
+        else { ocr.log.push(`${label}: 길드를 찾지 못했습니다 (읽은 값: "${guildText}"). 길드를 직접 선택해 다시 시도해 주세요.`); continue; }
+      }
+      const guild = draft.guilds[guildIndex];
+      const gname = guild.name || `길드 ${guildIndex + 1}`;
+      const used = new Set();
+      let count = 0;
+      for (let row = 0; row < L.rows; row++) {
+        const top = L.firstTop + L.pitch * row;
+        const scoreText = (await digitWorker.recognize(cropCanvas(bitmap, scale, [L.score[0], top + L.score[1], L.score[2], top + L.score[3]], 2))).data.text;
+        const scoreValue = Number(scoreText.replace(/[^0-9]/g, ""));
+        if (!scoreValue) continue; // 점수가 없으면 순위 '-' 이거나 빈 칸이므로 무시
+        const box = [L.name[0], top + L.name[1], L.name[2], top + L.name[3]];
+        const candidates = [];
+        for (const mode of ["plain", "inv", 120, 200]) {
+          const text = (await textWorker.recognize(cropVariant(bitmap, scale, box, 3, mode))).data.text.replace(/[^0-9A-Za-z가-힣]/g, "");
+          if (text) candidates.push(text);
+        }
+        if (!candidates.length) { ocr.log.push(`${gname}: ${row + 1}번째 줄 닉네임을 읽지 못해 건너뜀 (점수 ${formatNumber(scoreValue)})`); continue; }
+        let best = { mi: -1, score: 0, text: "" };
+        guild.members.forEach((member, mi) => {
+          if (used.has(mi)) return;
+          for (const text of candidates) { const score = nameSimilarity(text, member.name); if (score > best.score) best = { mi, score, text }; }
+        });
+        if (best.mi >= 0 && best.score >= 0.5) {
+          const member = guild.members[best.mi];
+          used.add(best.mi);
+          member.scores ||= {};
+          member.scores[boss] = scoreValue;
+          ocr.log.push(`${gname} · B${boss} · ${member.name}${member.name === best.text ? "" : ` (읽은 값 "${best.text}")`} ← ${formatNumber(scoreValue)}`);
+        } else {
+          // 한글이 가장 많이 읽힌 후보를 새 닉네임으로 사용
+          const hangul = text => (text.match(/[가-힣]/g) || []).length;
+          const cleanName = [...candidates].sort((a, b) => hangul(b) - hangul(a) || b.length - a.length)[0];
+          const member = newRivalMember();
+          member.name = cleanName; member.scores = { [boss]: scoreValue };
+          guild.members.push(member); used.add(guild.members.length - 1);
+          ocr.log.push(`${gname} · B${boss} · 새 닉네임 "${cleanName}" 추가 ← ${formatNumber(scoreValue)} (닉네임은 직접 확인해 주세요)`);
+        }
+        count++;
+      }
+      if (!count) ocr.log.push(`${label}: 읽은 점수가 없습니다. 길드 내 순위 화면 캡처가 맞는지 확인해 주세요.`);
+      bitmap.close?.();
+    }
+    showToast("이미지 점수 등록을 마쳤습니다. 읽은 닉네임이 맞는지 아래 결과를 확인해 주세요.");
+  } catch (error) {
+    ocr.log.push(`오류: ${error.message}`);
+  } finally {
+    await textWorker?.terminate().catch(() => {});
+    await guildWorker?.terminate().catch(() => {});
+    await digitWorker?.terminate().catch(() => {});
+    ocr.busy = false;
+    renderRivals();
+  }
 }
 
 function updateRivalOutputs() {
@@ -1018,6 +1203,7 @@ document.addEventListener("click", async event => {
       const index = Number(button.dataset.index), row = state.drafts.kills.rows[index];
       if (row && window.confirm(`${row.name || "이 길드원"}을(를) 격추 기록에서 제외할까요?`)) { state.drafts.kills.rows.splice(index, 1); renderKills(); }
     }
+    if (action === "run-rival-ocr") await runRivalOcr();
     if (action === "add-rival-guild") { state.rivalDraft.guilds.push(newRivalGuild()); renderRivals(); }
     if (action === "remove-rival-guild") { state.rivalDraft.guilds.splice(Number(button.dataset.guild), 1); renderRivals(); }
     if (action === "add-rival-member") { state.rivalDraft.guilds[Number(button.dataset.guild)].members.push(newRivalMember()); renderRivals(); }
@@ -1100,6 +1286,12 @@ document.addEventListener("input", event => {
     updateKillsOutputs();
   }
   if (target.dataset.rivalField) state.rivalDraft[target.dataset.rivalField] = target.value;
+  if (target.dataset.rivalBossname) {
+    const boss = target.dataset.rivalBossname;
+    state.rivalDraft.bossNames ||= {};
+    state.rivalDraft.bossNames[boss] = target.value;
+    pageContent.querySelectorAll(`[data-boss-name-label="${boss}"]`).forEach(el => { el.textContent = target.value; });
+  }
   if (target.dataset.rivalGuild !== undefined) {
     const guild = state.rivalDraft.guilds[Number(target.dataset.rivalGuild)];
     if (guild && target.dataset.rivalMember === undefined) guild[target.dataset.rivalProp] = target.value;
@@ -1143,6 +1335,7 @@ document.addEventListener("change", event => {
 
 document.querySelector("#page-content").addEventListener("change", event => {
   const target = event.target;
+  if (target.dataset?.ocrField) state.rivalOcr[target.dataset.ocrField] = target.value;
   if (target.matches("[data-field='record-date']")) state.drafts[state.page]._date = target.value;
   if (target.matches("[data-action='open-history']")) return;
 });
