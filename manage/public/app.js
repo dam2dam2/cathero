@@ -535,7 +535,7 @@ function renderAttendance() {
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="attendance">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="attendance">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-member-snapshot" data-kind="attendance">날짜 기록 저장</button>`}</div></div>
     <div class="notice" style="margin-bottom:12px">딜은 451AI처럼 숫자+단위로 입력합니다(A→B, Z→AA처럼 단위가 한 단계 오르면 1000배). 딜 증감은 이전 대비 배율로 표시합니다. (100AA → 1AB = ×10) 이전 값은 가장 최근 저장된 기록에서 자동으로 가져옵니다. ▲▼로 순위를 바꾸고 ●로 행을 강조합니다.</div>
     <section class="panel"><div class="panel-header"><h2>회명표 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span></div>
-    <div class="table-wrap"><table class="record-table"><thead><tr><th>순위</th><th>닉네임</th><th>명중</th><th>회피</th><th>소계</th><th>딜</th><th>덱</th><th>이전 명중</th><th>명중 증감</th><th>이전 회피</th><th>회피 증감</th><th>이전 소계</th><th>소계 증감</th><th>이전 딜</th><th>딜 증감</th></tr></thead>
+    <div class="table-wrap"><table class="record-table rank-table"><thead><tr><th>순위</th><th>닉네임</th><th>명중</th><th>회피</th><th>소계</th><th>딜</th><th>덱</th><th>이전 명중</th><th>명중 증감</th><th>이전 회피</th><th>회피 증감</th><th>이전 소계</th><th>소계 증감</th><th>이전 딜</th><th>딜 증감</th></tr></thead>
     <tbody>${rows.map((row, index) => {
       const calc = attendanceCalc(row);
       const input = (prop, type = "number") => `<input type="${type}" ${type === "number" ? 'step="any"' : ""} value="${escapeHtml(row[prop])}" data-att-row="${index}" data-att-prop="${prop}" ${dis}>`;
@@ -630,7 +630,7 @@ function renderKills() {
     <div class="notice" style="margin-bottom:12px">소계 = 프로필 + 서버, 지역평균 = 해적·고양이·늑대·음식의 평균, 균격기준 = 소계 + 지역평균입니다. 순위는 균격기준 내림차순이며 정렬은 저장·새로고침·행 강조 시 갱신됩니다.</div>
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>서버 격추 (전 길드원 공통)</h2></div><div class="panel-body"><div class="server-kill-grid"><label class="field-label">서버${killInput(server, 'data-kill-server="1"')}</label></div></div></section>
     <section class="panel"><div class="panel-header"><h2>격추 기록 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-kill-member">＋ 길드원 추가</button>`}</div>
-    <div class="table-wrap"><table class="record-table kills-table"><thead>
+    <div class="table-wrap"><table class="record-table kills-table rank-table"><thead>
       <tr><th rowspan="2">순위</th><th rowspan="2">닉네임</th><th colspan="9">격추점</th>${selected ? "" : `<th rowspan="2">제외</th>`}</tr>
       <tr><th>프로필</th><th>서버</th><th>소계</th><th>해적</th><th>고양이</th><th>늑대</th><th>음식</th><th>지역평균</th><th>균격기준</th></tr>
     </thead><tbody>${rows.map((row, index) => {

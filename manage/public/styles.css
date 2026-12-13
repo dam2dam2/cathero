@@ -171,3 +171,16 @@ td input { width: 100%; height: 32px; font-size: 12px; }
 .strategy-summary-table th.mob-col { background: #dbe8f8; color: #1f4f8a; }
 .strategy-summary-table td.mob-col { background: #eef4fc; }
 .strategy-summary-table .summary-total td.mob-col { background: #dbe8f8; }
+
+/* 가로 스크롤 시 닉네임(첫 열)을 항상 고정 표시 */
+.table-wrap thead tr:first-child th:first-child, .table-wrap tbody td:first-child, .table-wrap tbody th:first-child { position: sticky; left: 0; z-index: 2; }
+.table-wrap thead tr:first-child th:first-child { z-index: 4; }
+:where(.table-wrap tbody td:first-child) { background: #fff; }
+:where(.table-wrap tbody th:first-child) { background: #f4f7f4; }
+.table-wrap thead tr:first-child th:first-child, .table-wrap tbody td:first-child { box-shadow: 1px 0 0 #edf0ed; }
+/* 순위 열이 앞에 있는 표는 순위와 닉네임을 함께 고정 */
+.rank-table thead tr:first-child th:first-child, .rank-table tbody td:first-child { width: 64px; min-width: 64px; max-width: 64px; }
+.rank-table thead tr:first-child th:nth-child(2), .rank-table tbody td:nth-child(2) { position: sticky; left: 64px; z-index: 2; box-shadow: 1px 0 0 #edf0ed; }
+.rank-table thead tr:first-child th:nth-child(2) { z-index: 4; }
+:where(.rank-table tbody td:nth-child(2)) { background: #fff; }
+.table-wrap thead th { z-index: 3; }
