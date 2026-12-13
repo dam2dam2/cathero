@@ -1352,6 +1352,10 @@ document.addEventListener("click", async event => {
       const date = state.rivalDraft.date || dateToday();
       const payload = structuredClone(state.rivalDraft);
       await saveSnapshot("rivals", state.rivalDraft.title.trim() || `타길드 균격 · ${date}`, payload, date, true);
+      // 저장 후에도 입력을 유지하도록 현재 입력을 임시저장에도 남긴다 (다른 페이지 이동·새로고침해도 입력 화면 유지)
+      state.historySelection.rivals = null;
+      try { await putDraft("rivals", state.rivalDraft); sync.saved.rivals = JSON.stringify(state.rivalDraft); } catch { /* 다음 임시저장 때 덮어쓴다 */ }
+      renderRivals();
       showToast("타길드 격전지 기록을 저장했습니다. 새로 작성하려면 '새 기록 작성'을 누르세요.");
     }
     if (action === "add-reward") { state.rewardDraft.rewards.push({ id: makeId(), name: "", quantity: 1 }); renderRewards(); }
