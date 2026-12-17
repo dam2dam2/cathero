@@ -539,18 +539,18 @@ function renderAttendance() {
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="attendance">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="attendance">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-member-snapshot" data-kind="attendance">날짜 기록 저장</button>`}</div></div>
     <div class="notice" style="margin-bottom:12px">딜은 451AI처럼 숫자+단위로 입력합니다(A→B, Z→AA처럼 단위가 한 단계 오르면 1000배). 딜 증감은 이전 대비 배율로 표시합니다. (100AA → 1AB = ×10) 이전 값은 가장 최근 저장된 기록에서 자동으로 가져옵니다. ▲▼로 순위를 바꾸고 ●로 행을 강조합니다.</div>
-    <section class="panel"><div class="panel-header"><h2>회명표 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span></div>
-    <div class="table-wrap"><table class="record-table rank-table"><thead><tr><th>순위</th><th>닉네임</th><th>명중</th><th>회피</th><th>소계</th><th>딜</th><th>덱</th><th>이전 명중</th><th>명중 증감</th><th>이전 회피</th><th>회피 증감</th><th>이전 소계</th><th>소계 증감</th><th>이전 딜</th><th>딜 증감</th></tr></thead>
+    <section class="panel"><div class="panel-header"><h2>회명표 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-attendance-member">＋ 길드원 추가</button>`}</div>
+    <div class="table-wrap"><table class="record-table rank-table"><thead><tr><th>순위</th><th>닉네임</th><th>명중</th><th>회피</th><th>소계</th><th>딜</th><th>덱</th><th>이전 명중</th><th>명중 증감</th><th>이전 회피</th><th>회피 증감</th><th>이전 소계</th><th>소계 증감</th><th>이전 딜</th><th>딜 증감</th>${selected ? "" : "<th>제외</th>"}</tr></thead>
     <tbody>${rows.map((row, index) => {
       const calc = attendanceCalc(row);
       const input = (prop, type = "number") => `<input type="${type}" ${type === "number" ? 'step="any"' : ""} value="${escapeHtml(row[prop])}" data-att-row="${index}" data-att-prop="${prop}" ${dis}>`;
       return `<tr class="${row.highlight ? "row-highlight" : ""}" data-att-tr="${index}">
-        <td>${rankControls("attendance", index, row, selected)}</td><td class="name-cell">${escapeHtml(row.name)}</td>
+        <td>${rankControls("attendance", index, row, selected)}</td><td class="name-cell">${selected ? escapeHtml(row.name) : `<input type="text" value="${escapeHtml(row.name)}" placeholder="닉네임" data-att-name="${index}" aria-label="닉네임">`}</td>
         <td>${input("hit")}</td><td>${input("evade")}</td><td data-ao="sub">${fmt(calc.sub)}</td><td>${input("deal", "text")}</td><td>${input("deck", "text")}</td>
         <td class="muted">${fmt(row.prevHit)}</td><td data-ao="dHit">${deltaHtml(calc.dHit)}</td>
         <td class="muted">${fmt(row.prevEvade)}</td><td data-ao="dEvade">${deltaHtml(calc.dEvade)}</td>
         <td class="muted">${fmt(calc.prevSub)}</td><td data-ao="dSub">${deltaHtml(calc.dSub)}</td>
-        <td class="muted">${escapeHtml(row.prevDeal || "0")}</td><td data-ao="dDeal">${dealDeltaHtml(row.deal, row.prevDeal)}</td></tr>`;
+        <td class="muted">${escapeHtml(row.prevDeal || "0")}</td><td data-ao="dDeal">${dealDeltaHtml(row.deal, row.prevDeal)}</td>${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-attendance-member" data-index="${index}" aria-label="${escapeHtml(row.name || "길드원")} 제외">×</button></td>`}</tr>`;
     }).join("")}</tbody></table></div></section>
     ${recordHistory("attendance")}`;
 }
@@ -634,7 +634,7 @@ function renderKills() {
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="kills">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="kills">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-member-snapshot" data-kind="kills">날짜 기록 저장</button>`}</div></div>
     <div class="notice" style="margin-bottom:12px">소계 = 프로필 + 서버, 지역평균 = 해적·고양이·늑대·음식의 평균, 균격기준 = 소계 + 지역평균입니다. 순위는 균격기준 내림차순이며 정렬은 저장·새로고침·행 강조 시 갱신됩니다.</div>
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>서버 격추 (전 길드원 공통)</h2></div><div class="panel-body"><div class="server-kill-grid"><label class="field-label">서버${killInput(server, 'data-kill-server="1"')}</label></div></div></section>
-    <section class="panel"><div class="panel-header"><h2>격추 기록 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-kill-member">＋ 길드원 추가</button>`}</div>
+    <section class="panel"><div class="panel-header"><h2>격추 기록 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-kill-member">＋ 길드원 추가</button><button class="button button-secondary button-small" data-action="import-kill-profiles">↻ 격추 불러오기</button>`}</div>
     <div class="table-wrap"><table class="record-table kills-table rank-table"><thead>
       <tr><th rowspan="2">순위</th><th rowspan="2">닉네임</th><th colspan="9">격추점</th>${selected ? "" : `<th rowspan="2">제외</th>`}</tr>
       <tr><th>프로필</th><th>서버</th><th>소계</th><th>해적</th><th>고양이</th><th>늑대</th><th>음식</th><th>지역평균</th><th>균격기준</th></tr>
@@ -1248,6 +1248,19 @@ async function importKills() {
   showToast(`동기화 완료 · 프로필 갱신 ${updated}명, 매칭 없음 ${unmatched}명 · 지역 격추 갱신 ${regionUpdated}명${latestKills ? "" : " (격추 기록 없음)"}`);
 }
 
+// 격추 기록 페이지: 길드원 사이트의 프로필 격추를 닉네임이 같은 행에 불러온다 (격전지 전략 계산기의 격추 불러오기와 같은 출처)
+async function importKillProfiles() {
+  const source = await api("/api/manager/guild-members");
+  const byName = new Map(source.members.map(member => [member.name, member]));
+  let updated = 0, unmatched = 0;
+  state.drafts.kills.rows.forEach(row => {
+    const found = byName.get(row.name.trim());
+    if (found) { row.p.profile = number(found.profileKills); updated += 1; } else unmatched += 1;
+  });
+  renderKills();
+  showToast(`프로필 격추 불러오기 완료 · 갱신 ${updated}명, 매칭 없음 ${unmatched}명`);
+}
+
 async function saveSnapshot(kind, title, payload, date = dateToday(), keepInput = false) {
   const saved = await api("/api/manager/snapshots", {
     method: "POST",
@@ -1439,6 +1452,15 @@ document.addEventListener("click", async event => {
       try { localStorage.setItem("cathero-manager-rival-folded", JSON.stringify(state.rivalFolded)); } catch { /* 저장 불가 시 무시 */ }
       renderRivals();
     }
+    if (action === "add-attendance-member") {
+      state.drafts.attendance.rows.push({ id: makeId(), name: "", hit: 0, evade: 0, deal: "", deck: "", highlight: false, prevHit: 0, prevEvade: 0, prevDeal: "" });
+      renderAttendance();
+    }
+    if (action === "remove-attendance-member") {
+      const index = Number(button.dataset.index), row = state.drafts.attendance.rows[index];
+      if (row && window.confirm(`${row.name || "이 길드원"}을(를) 회명표에서 제외할까요?`)) { state.drafts.attendance.rows.splice(index, 1); renderAttendance(); }
+    }
+    if (action === "import-kill-profiles") await importKillProfiles();
     if (action === "add-kill-member") {
       state.drafts.kills.rows.push(normalizeKillRow({ name: "", p: {} }));
       renderKills();
@@ -1509,6 +1531,10 @@ document.addEventListener("input", event => {
       row[target.dataset.attProp] = ["deck", "deal"].includes(target.dataset.attProp) ? target.value : number(target.value);
       updateAttendanceRow(Number(target.dataset.attRow));
     }
+  }
+  if (target.dataset.attName !== undefined) {
+    const row = state.drafts.attendance.rows[Number(target.dataset.attName)];
+    if (row) row.name = target.value;
   }
   if (target.dataset.killName !== undefined) {
     const row = state.drafts.kills.rows[Number(target.dataset.killName)];
