@@ -648,6 +648,23 @@ function killCalc(row, server) {
   return { sub, region, base, strike: base - server };
 }
 
+// 이전 기록(열람 중이면 바로 앞의 더 오래된 기록, 작성 중이면 가장 최근 저장 기록)과 닉네임이 같은 사람끼리 비교한다.
+function killsPreviousData(selected) {
+  const list = state.snapshots.kills;
+  const index = selected ? list.findIndex(item => item.id === selected.id) : -1;
+  const older = selected ? (index >= 0 ? list[index + 1] : null) : list[0];
+  return older ? normalizeKillData(older.payload) : null;
+}
+function killPrevCompare(row, server, prevData) {
+  const name = String(row.name || "").trim();
+  const prevRow = prevData && name ? prevData.rows.find(item => String(item.name || "").trim() === name) : null;
+  const cur = killCalc(row, server);
+  if (!prevRow) return { prevSub: 0, prevRegion: 0, prevBase: 0, dSub: 0, dRegion: 0, dBase: 0 };
+  const prev = killCalc(prevRow, prevData.server);
+  return { prevSub: prev.sub, prevRegion: prev.region, prevBase: prev.base, dSub: cur.sub - prev.sub, dRegion: cur.region - prev.region, dBase: cur.base - prev.base };
+}
+let killsPrevCache = null;
+
 function killRanks(rows, server) {
   const bases = rows.map(row => killCalc(row, server).base);
   return bases.map(value => 1 + bases.filter(other => other > value).length);
@@ -665,17 +682,20 @@ function renderKills() {
   const date = selected?.date || state.drafts.kills._date || dateToday();
   const dis = selected ? "disabled" : "";
   const ranks = killRanks(rows, server);
+  const prevData = killsPreviousData(selected);
+  killsPrevCache = prevData;
   const killInput = (value, attrs) => `<input type="number" step="any" value="${escapeHtml(value)}" ${attrs} ${dis}>`;
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="snapshot-current" data-kind="kills">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="kills">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="import-kill-profiles">↻ 격추 불러오기</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-member-snapshot" data-kind="kills">날짜 기록 저장</button>`}</div></div>
-    <div class="notice" style="margin-bottom:12px">소계 = 프로필 + 서버, 지역평균 = 해적·고양이·늑대·음식의 평균, 균격기준 = 소계 + 지역평균입니다. 순위는 균격기준 내림차순이며 정렬은 저장·새로고침·행 강조 시 갱신됩니다.</div>
+    <div class="notice" style="margin-bottom:12px">소계 = 프로필 + 서버, 지역평균 = 해적·고양이·늑대·음식의 평균, 균격기준 = 소계 + 지역평균입니다. 순위는 균격기준 내림차순이며 정렬은 저장·새로고침·행 강조 시 갱신됩니다. 이전 기록 비교는 닉네임이 같은 사람끼리만 하며, 이전 기록이 없으면 0입니다.</div>
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>서버 격추 (전 길드원 공통)</h2></div><div class="panel-body"><div class="server-kill-grid"><label class="field-label">서버${killInput(server, 'data-kill-server="1"')}</label></div></div></section>
     <section class="panel"><div class="panel-header"><h2>격추 기록 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-kill-member">＋ 길드원 추가</button>`}</div>
     <div class="table-wrap"><table class="record-table kills-table rank-table"><thead>
-      <tr><th rowspan="2">순위</th><th rowspan="2">닉네임</th><th colspan="9">격추점</th>${selected ? "" : `<th rowspan="2">제외</th>`}</tr>
-      <tr><th>프로필</th><th>서버</th><th>소계</th><th>해적</th><th>고양이</th><th>늑대</th><th>음식</th><th>지역평균</th><th>균격기준</th></tr>
+      <tr><th rowspan="2">순위</th><th rowspan="2">닉네임</th><th colspan="9">격추점</th><th colspan="6">이전 기록 비교</th>${selected ? "" : `<th rowspan="2">제외</th>`}</tr>
+      <tr><th>프로필</th><th>서버</th><th>소계</th><th>해적</th><th>고양이</th><th>늑대</th><th>음식</th><th>지역평균</th><th>균격기준</th><th>이전 소계</th><th>소계 증감</th><th>이전 지역평균</th><th>지역평균 증감</th><th>이전 균격기준</th><th>균격기준 증감</th></tr>
     </thead><tbody>${rows.map((row, index) => {
       const calc = killCalc(row, server);
+      const cmp = killPrevCompare(row, server, prevData);
       return `<tr class="${row.highlight ? "row-highlight" : ""}" data-kill-tr="${index}">
         <td>${selected ? `<span class="rank-no" data-ko="rank" data-i="${index}">${ranks[index]}</span>` : `<div class="rank-cell"><button class="mini-button ${row.highlight ? "active" : ""}" type="button" data-action="toggle-highlight" data-kind="kills" data-index="${index}" aria-label="행 강조" title="행 강조">●</button><span class="rank-no" data-ko="rank" data-i="${index}">${ranks[index]}</span></div>`}</td>
         <td class="name-cell">${selected ? escapeHtml(row.name) : `<input type="text" value="${escapeHtml(row.name)}" placeholder="닉네임" data-kill-name="${index}" aria-label="닉네임">`}</td>
@@ -684,7 +704,10 @@ function renderKills() {
         <td class="score-cell" data-ko="sub" data-i="${index}">${fmt(calc.sub)}</td>
         ${KILL_CATS.map(([key]) => `<td>${killInput(row.p[key], `data-kill-row="${index}" data-kill-prop="${key}"`)}</td>`).join("")}
         <td data-ko="region" data-i="${index}">${fmt(calc.region)}</td>
-        <td class="score-cell" data-ko="base" data-i="${index}"><strong>${fmt(calc.base)}</strong></td>${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-kill-member" data-index="${index}" aria-label="${escapeHtml(row.name)} 제외">×</button></td>`}</tr>`;
+        <td class="score-cell" data-ko="base" data-i="${index}"><strong>${fmt(calc.base)}</strong></td>
+        <td class="muted" data-ko="prevSub" data-i="${index}">${fmt(cmp.prevSub)}</td><td data-ko="dSub" data-i="${index}">${deltaHtml(cmp.dSub)}</td>
+        <td class="muted" data-ko="prevRegion" data-i="${index}">${fmt(cmp.prevRegion)}</td><td data-ko="dRegion" data-i="${index}">${deltaHtml(cmp.dRegion)}</td>
+        <td class="muted" data-ko="prevBase" data-i="${index}">${fmt(cmp.prevBase)}</td><td data-ko="dBase" data-i="${index}">${deltaHtml(cmp.dBase)}</td>${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-kill-member" data-index="${index}" aria-label="${escapeHtml(row.name)} 제외">×</button></td>`}</tr>`;
     }).join("")}</tbody></table></div></section>
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>일격 분배표</h2><span class="muted">일격 점수 = 균격기준 − 서버 · 기준 숫자를 수정하면 O/X가 바뀝니다</span></div>
     <div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>일격 점수</th>${tiers.map((tier, ti) => `<th>${tier.label} <input type="number" class="tier-input" step="any" value="${escapeHtml(tier.need)}" data-kill-tier="${ti}" aria-label="${tier.label} 기준" ${dis}></th>`).join("")}</tr></thead>
@@ -705,6 +728,10 @@ function updateKillsOutputs() {
     set("sub", index, fmt(calc.sub));
     set("region", index, fmt(calc.region));
     set("base", index, `<strong>${fmt(calc.base)}</strong>`);
+    const cmp = killPrevCompare(row, server, killsPrevCache);
+    set("prevSub", index, fmt(cmp.prevSub)); set("dSub", index, deltaHtml(cmp.dSub));
+    set("prevRegion", index, fmt(cmp.prevRegion)); set("dRegion", index, deltaHtml(cmp.dRegion));
+    set("prevBase", index, fmt(cmp.prevBase)); set("dBase", index, deltaHtml(cmp.dBase));
     set("strike", index, fmt(calc.strike));
     tiers.forEach((tier, ti) => set(`tier${ti}`, index, markHtml(calc.strike, tier.need)));
   });
@@ -1580,6 +1607,7 @@ document.addEventListener("input", event => {
       row.name = target.value;
       const cell = pageContent.querySelector(`[data-kill-name-cell="${target.dataset.killName}"]`);
       if (cell) cell.textContent = target.value;
+      updateKillsOutputs();
     }
   }
   if (target.dataset.killRow !== undefined) {
