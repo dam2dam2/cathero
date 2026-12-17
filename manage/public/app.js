@@ -522,7 +522,7 @@ function initAttendanceDraft() {
   const used = new Set();
   const ordered = [];
   previous.forEach(prev => {
-    const member = state.members.find(item => item.id === prev.id || item.name === prev.name);
+    const member = state.members.find(item => item.name.trim() === String(prev.name || "").trim());
     if (member && !used.has(member.id)) { used.add(member.id); ordered.push([member, prev]); }
   });
   state.members.forEach(member => { if (!used.has(member.id)) ordered.push([member, null]); });
@@ -530,6 +530,7 @@ function initAttendanceDraft() {
     id: member.id, name: member.name,
     hit: prev ? prev.hit : 0, evade: prev ? prev.evade : 0, deal: prev ? prev.deal : "", deck: prev ? prev.deck : "",
     highlight: prev ? prev.highlight : false,
+    hasPrev: Boolean(prev),
     prevHit: prev ? prev.hit : 0, prevEvade: prev ? prev.evade : 0, prevDeal: prev ? prev.deal : ""
   }));
   draft._ready = true;
@@ -543,15 +544,20 @@ function attendanceRowsWithPrev(snapshot) {
   const index = list.findIndex(item => item.id === snapshot.id);
   const older = index >= 0 ? list[index + 1] : null;
   const olderRows = older ? normalizeAttendanceRows(older.payload) : [];
-  return rows.map(row => {
-    const prev = olderRows.find(item => item.id === row.id || item.name === row.name);
-    return { ...row, prevHit: prev ? prev.hit : 0, prevEvade: prev ? prev.evade : 0, prevDeal: prev ? prev.deal : "" };
-  });
+  return rows.map(row => withAttendancePrev(row, olderRows));
 }
+// 닉네임이 같은 사람끼리만 이전 기록과 비교한다. 새로 추가됐거나 이전 기록이 없으면 이전 값은 0, 딜 증감은 '신규'.
+function withAttendancePrev(row, prevRows) {
+  const name = String(row.name || "").trim();
+  const prev = name ? prevRows.find(item => String(item.name || "").trim() === name) : null;
+  return { ...row, hasPrev: Boolean(prev), prevHit: prev ? prev.hit : 0, prevEvade: prev ? prev.evade : 0, prevDeal: prev ? prev.deal : "" };
+}
+const attendanceDealDelta = row => (row.hasPrev === false ? `<span class="delta-up">신규</span>` : dealDeltaHtml(row.deal, row.prevDeal));
 
 function attendanceCalc(row) {
   const sub = row.hit + row.evade;
   const prevSub = row.prevHit + row.prevEvade;
+  if (row.hasPrev === false) return { sub, prevSub: 0, dHit: 0, dEvade: 0, dSub: 0 };
   return {
     sub, prevSub, dHit: row.hit - row.prevHit, dEvade: row.evade - row.prevEvade,
     dSub: sub - prevSub
@@ -575,10 +581,10 @@ function renderAttendance() {
       return `<tr class="${row.highlight ? "row-highlight" : ""}" data-att-tr="${index}">
         <td>${rankControls("attendance", index, row, selected)}</td><td class="name-cell">${selected ? escapeHtml(row.name) : `<input type="text" value="${escapeHtml(row.name)}" placeholder="닉네임" data-att-name="${index}" aria-label="닉네임">`}</td>
         <td>${input("hit")}</td><td>${input("evade")}</td><td data-ao="sub">${fmt(calc.sub)}</td><td>${input("deal", "text")}</td><td>${input("deck", "text")}</td>
-        <td class="muted">${fmt(row.prevHit)}</td><td data-ao="dHit">${deltaHtml(calc.dHit)}</td>
-        <td class="muted">${fmt(row.prevEvade)}</td><td data-ao="dEvade">${deltaHtml(calc.dEvade)}</td>
-        <td class="muted">${fmt(calc.prevSub)}</td><td data-ao="dSub">${deltaHtml(calc.dSub)}</td>
-        <td class="muted">${escapeHtml(row.prevDeal || "0")}</td><td data-ao="dDeal">${dealDeltaHtml(row.deal, row.prevDeal)}</td>${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-attendance-member" data-index="${index}" aria-label="${escapeHtml(row.name || "길드원")} 제외">×</button></td>`}</tr>`;
+        <td class="muted" data-ao="prevHit">${fmt(row.prevHit)}</td><td data-ao="dHit">${deltaHtml(calc.dHit)}</td>
+        <td class="muted" data-ao="prevEvade">${fmt(row.prevEvade)}</td><td data-ao="dEvade">${deltaHtml(calc.dEvade)}</td>
+        <td class="muted" data-ao="prevSub">${fmt(calc.prevSub)}</td><td data-ao="dSub">${deltaHtml(calc.dSub)}</td>
+        <td class="muted" data-ao="prevDeal">${escapeHtml(row.prevDeal || "0")}</td><td data-ao="dDeal">${attendanceDealDelta(row)}</td>${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-attendance-member" data-index="${index}" aria-label="${escapeHtml(row.name || "길드원")} 제외">×</button></td>`}</tr>`;
     }).join("")}</tbody></table></div></section>
     ${recordHistory("attendance")}`;
 }
@@ -592,7 +598,9 @@ function updateAttendanceRow(index) {
   tr.querySelector('[data-ao="dHit"]').innerHTML = deltaHtml(calc.dHit);
   tr.querySelector('[data-ao="dEvade"]').innerHTML = deltaHtml(calc.dEvade);
   tr.querySelector('[data-ao="dSub"]').innerHTML = deltaHtml(calc.dSub);
-  tr.querySelector('[data-ao="dDeal"]').innerHTML = dealDeltaHtml(row.deal, row.prevDeal);
+  tr.querySelector('[data-ao="dDeal"]').innerHTML = attendanceDealDelta(row);
+  const setText = (key, text) => { const el = tr.querySelector(`[data-ao="${key}"]`); if (el) el.textContent = text; };
+  setText("prevHit", fmt(row.prevHit)); setText("prevEvade", fmt(row.prevEvade)); setText("prevSub", fmt(calc.prevSub)); setText("prevDeal", row.prevDeal || "0");
 }
 
 /* ---------- 격추 ---------- */
@@ -1423,10 +1431,7 @@ document.addEventListener("click", async event => {
       } else {
         if (kind === "attendance") {
           const latest = state.snapshots.attendance[0] ? normalizeAttendanceRows(state.snapshots.attendance[0].payload) : [];
-          const rows = normalizeAttendanceRows(payload).map(row => {
-            const prev = latest.find(item => item.id === row.id || item.name === row.name);
-            return { ...row, prevHit: prev ? prev.hit : 0, prevEvade: prev ? prev.evade : 0, prevDeal: prev ? prev.deal : "" };
-          });
+          const rows = normalizeAttendanceRows(payload).map(row => withAttendancePrev(row, latest));
           state.drafts.attendance = { rows, _ready: true, _date: dateToday() };
         } else if (kind === "kills") {
           state.drafts.kills = { ...normalizeKillData(payload), _ready: true, _date: dateToday() };
@@ -1481,7 +1486,7 @@ document.addEventListener("click", async event => {
       renderRivals();
     }
     if (action === "add-attendance-member") {
-      state.drafts.attendance.rows.push({ id: makeId(), name: "", hit: 0, evade: 0, deal: "", deck: "", highlight: false, prevHit: 0, prevEvade: 0, prevDeal: "" });
+      state.drafts.attendance.rows.push({ id: makeId(), name: "", hit: 0, evade: 0, deal: "", deck: "", highlight: false, hasPrev: false, prevHit: 0, prevEvade: 0, prevDeal: "" });
       renderAttendance();
     }
     if (action === "remove-attendance-member") {
@@ -1561,8 +1566,13 @@ document.addEventListener("input", event => {
     }
   }
   if (target.dataset.attName !== undefined) {
-    const row = state.drafts.attendance.rows[Number(target.dataset.attName)];
-    if (row) row.name = target.value;
+    const index = Number(target.dataset.attName), row = state.drafts.attendance.rows[index];
+    if (row) {
+      row.name = target.value;
+      const latest = state.snapshots.attendance[0] ? normalizeAttendanceRows(state.snapshots.attendance[0].payload) : [];
+      Object.assign(row, withAttendancePrev(row, latest));
+      updateAttendanceRow(index);
+    }
   }
   if (target.dataset.killName !== undefined) {
     const row = state.drafts.kills.rows[Number(target.dataset.killName)];
