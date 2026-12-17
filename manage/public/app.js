@@ -8,6 +8,20 @@ const pages = {
 };
 const snapshotKinds = ["strategy", "attendance", "kills", "rewards", "lottery", "rivals"];
 const pageContent = document.querySelector("#page-content");
+// 왼쪽 메뉴 접기/펼치기 (이 브라우저에 저장)
+{
+  const shell = document.querySelector(".app-shell"), toggle = document.getElementById("sidebar-toggle");
+  const apply = collapsed => { shell?.classList.toggle("sidebar-collapsed", collapsed); toggle?.setAttribute("aria-expanded", String(!collapsed)); };
+  let collapsed = false;
+  try { collapsed = localStorage.getItem("cathero-manager-sidebar-collapsed") === "1"; } catch { /* 저장소 사용 불가 */ }
+  apply(collapsed);
+  toggle?.addEventListener("click", () => {
+    collapsed = !shell.classList.contains("sidebar-collapsed");
+    apply(collapsed);
+    try { localStorage.setItem("cathero-manager-sidebar-collapsed", collapsed ? "1" : "0"); } catch { /* 무시 */ }
+  });
+}
+
 function loadRivalFolded() {
   try { const saved = JSON.parse(localStorage.getItem("cathero-manager-rival-folded") || "{}"); return saved && typeof saved === "object" ? saved : {}; } catch { return {}; }
 }

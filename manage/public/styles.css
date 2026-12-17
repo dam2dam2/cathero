@@ -201,3 +201,9 @@ td input { width: 100%; height: 32px; font-size: 12px; }
 .est-total { display: block; color: var(--muted, #888); font-weight: normal; font-size: 11px; }
 .pick-select { display: block; margin-top: 4px; max-width: 120px; }
 .est-cell { font-size: 12px; white-space: nowrap; }
+
+.sidebar-toggle { display: inline-flex; width: 34px; height: 34px; flex: none; align-items: center; justify-content: center; margin-right: auto; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: #536159; font-size: 16px; cursor: pointer; }
+.sidebar-toggle:hover { background: #f0f4f0; }
+.app-shell.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
+.app-shell.sidebar-collapsed .sidebar { display: none; }
+@media (max-width: 700px) { .sidebar-toggle { display: none; } .app-shell.sidebar-collapsed .sidebar { display: block; } }
