@@ -535,6 +535,20 @@ function initAttendanceDraft() {
   draft._ready = true;
 }
 
+// 저장된 회명표의 '이전' 값은 지금 남아 있는 바로 이전(더 오래된) 기록 기준으로 다시 계산한다.
+// 비교하던 이전 기록이 삭제되면 그다음 이전 기록으로 자동으로 바뀐다.
+function attendanceRowsWithPrev(snapshot) {
+  const rows = normalizeAttendanceRows(snapshot.payload);
+  const list = state.snapshots.attendance;
+  const index = list.findIndex(item => item.id === snapshot.id);
+  const older = index >= 0 ? list[index + 1] : null;
+  const olderRows = older ? normalizeAttendanceRows(older.payload) : [];
+  return rows.map(row => {
+    const prev = olderRows.find(item => item.id === row.id || item.name === row.name);
+    return { ...row, prevHit: prev ? prev.hit : 0, prevEvade: prev ? prev.evade : 0, prevDeal: prev ? prev.deal : "" };
+  });
+}
+
 function attendanceCalc(row) {
   const sub = row.hit + row.evade;
   const prevSub = row.prevHit + row.prevEvade;
@@ -547,7 +561,7 @@ function attendanceCalc(row) {
 function renderAttendance() {
   const selected = getSnapshot("attendance", state.historySelection.attendance);
   if (!selected) initAttendanceDraft();
-  const rows = selected ? normalizeAttendanceRows(selected.payload) : state.drafts.attendance.rows;
+  const rows = selected ? attendanceRowsWithPrev(selected) : state.drafts.attendance.rows;
   const date = selected?.date || state.drafts.attendance._date || dateToday();
   const dis = selected ? "disabled" : "";
   pageContent.innerHTML = `
