@@ -241,3 +241,5 @@ td input { width: 100%; height: 32px; font-size: 12px; }
 .pen-note { width: 140px; }
 
 .reward-line.next-line { grid-template-columns: minmax(130px, 1fr) minmax(130px, 1.4fr) 34px; }
+
+.plan-actions { display: flex; gap: 8px; margin-top: 10px; }

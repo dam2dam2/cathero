@@ -21,7 +21,8 @@ async function ensureDraftTable(env) {
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
 }
 
-const draftKinds = new Set(["attendance", "kills", "rewards", "lottery", "rivals"]);
+// rewardPlans: 이벤트별 다음 회차 보상 예정자(기록과 별개로 항상 공용 저장)
+const draftKinds = new Set(["attendance", "kills", "rewards", "lottery", "rivals", "rewardPlans"]);
 async function ensureDraftsTable(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS manager_drafts (
     kind TEXT PRIMARY KEY, payload TEXT NOT NULL,
