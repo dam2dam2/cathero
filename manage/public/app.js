@@ -1312,6 +1312,7 @@ function ensureRewardDraft() {
   if (!state.rewardDraft) state.rewardDraft = { date: dateToday(), title: "", rewards: [{ id: makeId(), name: "", quantity: 1 }], distributions: {} };
   const draft = state.rewardDraft;
   draft.penalties ||= {};
+  draft.members ||= state.members.map(member => ({ id: member.id, name: member.name }));
   if (!draft.distributions) { draft.distributions = rewardDistributions(draft); delete draft.allocations; }
 }
 
@@ -1417,7 +1418,7 @@ function renderRewards() {
   const penalties = rewardSet ? (rewardSet.penalties || {}) : draft.penalties;
   const eventName = String((rewardSet ? rewardEventName(selected) : draft.title) || "").trim();
   const planCount = eventName ? rewardPlanOf(eventName).filter(item => item.memberId).length : 0;
-  const members = rewardSet?.members || state.members;
+  const members = rewardSet?.members || draft.members;
   const dis = selected ? "disabled" : "";
   const lineHtml = (member, line, li) => `<span class="dist-line"><input type="text" list="reward-names" data-dist-member="${escapeHtml(member.id)}" data-dist-index="${li}" data-dist-prop="item" value="${escapeHtml(line.item)}" placeholder="분배 항목" aria-label="${escapeHtml(member.name)} 분배 항목" ${dis}><input type="number" min="0" step="any" data-dist-member="${escapeHtml(member.id)}" data-dist-index="${li}" data-dist-prop="qty" value="${number(line.qty)}" aria-label="수량" ${dis}>${selected ? "" : `<button class="button button-danger button-small" data-action="remove-dist" data-member="${escapeHtml(member.id)}" data-index="${li}" aria-label="분배 항목 삭제">×</button>`}</span>`;
   pageContent.innerHTML = `
@@ -1427,10 +1428,10 @@ function renderRewards() {
     <datalist id="reward-names">${[...new Set(rewards.map(reward => String(reward.name || "").trim()).filter(Boolean))].map(name => `<option value="${escapeHtml(name)}"></option>`).join("")}</datalist>
     <div class="split-layout"><section class="panel"><div class="panel-header"><h2>이벤트 총 보상</h2><span class="chip">${rewards.length}종</span></div><div class="panel-body"><div class="reward-items">${rewards.map((reward, index) => `<div class="reward-line${selected ? "" : " has-give"}"><input type="text" data-reward-index="${index}" data-reward-prop="name" value="${escapeHtml(reward.name)}" placeholder="보상명" ${dis}><input type="number" min="0" data-reward-index="${index}" data-reward-prop="quantity" value="${number(reward.quantity)}" aria-label="수량" ${dis}>${selected ? "" : `<button class="button button-secondary button-small" data-action="give-all" data-index="${index}" title="이 보상을 길드원 전원에게 같은 수량으로 지급">전원 지급</button><button class="button button-danger button-small" data-action="remove-reward" data-index="${index}" aria-label="보상 삭제">×</button>`}</div>`).join("")}</div></div></section>
     <section class="panel"><div class="panel-header"><h2>분배 현황</h2><span class="muted">총 보상 − 길드원별 분배</span></div><div id="reward-summary">${rewardSummaryHtml(rewards, distributions)}</div></section></div>
-    <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>길드원별 분배</h2><span class="chip">${members.length}명</span><span class="muted">길드원마다 분배한 항목과 수량을 따로 기록합니다</span></div><div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>분배 항목 · 수량</th><th>페널티</th>${selected ? "" : "<th></th>"}</tr></thead><tbody>${members.map(member => {
+    <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>길드원별 분배</h2><span class="chip">${members.length}명</span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-reward-member">＋ 길드원 추가</button><button class="button button-secondary button-small" data-action="load-reward-members" title="현재 길드원 중 이 목록에 없는 사람을 추가">현재 길드원 불러오기</button>`}<span class="muted">이전 이벤트는 당시 길드원으로 맞춰 추가·제외할 수 있습니다</span></div><div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>분배 항목 · 수량</th><th>페널티</th>${selected ? "" : "<th></th>"}</tr></thead><tbody>${members.map(member => {
       const lines = distributions[member.id] || [];
       const pen = penalties[member.id] || {};
-      return `<tr class="${pen.on ? "pen-row" : ""}"><td class="name-cell">${escapeHtml(member.name)}</td><td><div class="dist-lines" data-dist-lines="${escapeHtml(member.id)}">${lines.map((line, li) => lineHtml(member, line, li)).join("") || `<span class="muted">-</span>`}</div></td><td><label class="pen-label"><input type="checkbox" data-pen-member="${escapeHtml(member.id)}" ${pen.on ? "checked" : ""} ${dis}> 페널티</label><input type="text" class="pen-note" data-pen-note="${escapeHtml(member.id)}" value="${escapeHtml(pen.note || "")}" placeholder="사유" ${dis}></td>${selected ? "" : `<td><button class="button button-secondary button-small" data-action="add-dist" data-member="${escapeHtml(member.id)}">＋ 항목</button></td>`}</tr>`;
+      return `<tr class="${pen.on ? "pen-row" : ""}"><td class="name-cell">${selected ? escapeHtml(member.name) : `<input type="text" data-rmember-name="${escapeHtml(member.id)}" value="${escapeHtml(member.name)}" placeholder="닉네임" aria-label="닉네임">`}</td><td><div class="dist-lines" data-dist-lines="${escapeHtml(member.id)}">${lines.map((line, li) => lineHtml(member, line, li)).join("") || `<span class="muted">-</span>`}</div></td><td><label class="pen-label"><input type="checkbox" data-pen-member="${escapeHtml(member.id)}" ${pen.on ? "checked" : ""} ${dis}> 페널티</label><input type="text" class="pen-note" data-pen-note="${escapeHtml(member.id)}" value="${escapeHtml(pen.note || "")}" placeholder="사유" ${dis}></td>${selected ? "" : `<td><button class="button button-secondary button-small" data-action="add-dist" data-member="${escapeHtml(member.id)}">＋ 항목</button><button class="button button-danger button-small" data-action="remove-reward-member" data-member="${escapeHtml(member.id)}" aria-label="${escapeHtml(member.name)} 제외" title="이 이벤트 당시 없던 길드원이면 제외">×</button></td>`}</tr>`;
     }).join("")}</tbody></table></div></section>
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>분배표 (한눈에 보기)</h2><span class="muted">받은 길드원만 · 길드원 × 보상</span></div><div id="reward-matrix">${rewardMatrixHtml(rewardMatrix(members, distributions, rewards, penalties))}</div></section>
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>다음 회차 보상 예정자${eventName ? ` · ${escapeHtml(eventName)}` : ""}</h2>${planCount ? `<span class="chip">${planCount}명</span>` : ""}${!selected && planCount ? `<button class="button button-secondary button-small" data-action="apply-plan" data-event="${escapeHtml(eventName)}">이번 분배에 반영</button>` : ""}<span class="muted">이벤트마다 따로 저장됩니다</span></div><div class="panel-body" data-plan-wrap>${rewardPlanHtml(eventName)}</div></section>
@@ -1784,25 +1785,42 @@ document.addEventListener("click", async event => {
     if (action === "remove-plan") { state.rewardPlans[button.dataset.event]?.splice(Number(button.dataset.index), 1); saveRewardPlans(); renderRewards(); }
     if (action === "clear-plan") { if (!window.confirm("이 이벤트의 예정자를 모두 비울까요?")) return; delete state.rewardPlans[button.dataset.event]; saveRewardPlans(); renderRewards(); }
     if (action === "apply-plan") {
-      const items = rewardPlanOf(button.dataset.event).filter(item => item.memberId && state.members.some(member => member.id === item.memberId));
-      if (!items.length) { showToast("반영할 예정자가 없습니다."); return; }
-      items.forEach(item => { const lines = (state.rewardDraft.distributions[item.memberId] ||= []); lines.push({ item: item.note || "", qty: 1 }); });
+      const target = item => state.rewardDraft.members.find(member => member.id === item.memberId) || state.rewardDraft.members.find(member => member.name === item.name);
+      const items = rewardPlanOf(button.dataset.event).filter(item => item.memberId && target(item));
+      if (!items.length) { showToast("반영할 예정자가 없습니다. (이 이벤트 길드원 목록에 없을 수 있습니다)"); return; }
+      items.forEach(item => { const lines = (state.rewardDraft.distributions[target(item).id] ||= []); lines.push({ item: item.note || "", qty: 1 }); });
       renderRewards(); showToast(`예정자 ${items.length}명을 분배에 반영했습니다. 항목·수량을 확인해 주세요.`);
     }
     if (action === "give-all") {
       const draft = state.rewardDraft, reward = draft.rewards[Number(button.dataset.index)];
       const name = String(reward?.name || "").trim();
       if (!name) { showToast("보상명을 먼저 입력해 주세요."); return; }
-      const suggestion = state.members.length ? Math.max(1, Math.floor(number(reward.quantity) / state.members.length)) : 1;
-      const input = window.prompt(`${name}을(를) 길드원 ${state.members.length}명 전원에게 1인당 몇 개씩 지급할까요?`, String(suggestion));
+      const roster = draft.members;
+      const suggestion = roster.length ? Math.max(1, Math.floor(number(reward.quantity) / roster.length)) : 1;
+      const input = window.prompt(`${name}을(를) 길드원 ${roster.length}명 전원에게 1인당 몇 개씩 지급할까요?`, String(suggestion));
       if (input === null) return;
       const qty = number(input);
       if (qty <= 0) { showToast("1 이상의 수량을 입력해 주세요."); return; }
-      state.members.forEach(member => {
+      roster.forEach(member => {
         const lines = (draft.distributions[member.id] ||= []);
         const found = lines.find(line => String(line.item || "").trim() === name);
         if (found) found.qty = qty; else lines.push({ item: name, qty });
       });
+      renderRewards();
+    }
+    if (action === "add-reward-member") { state.rewardDraft.members.push({ id: makeId(), name: "" }); renderRewards(); }
+    if (action === "load-reward-members") {
+      const draft = state.rewardDraft, have = new Set(draft.members.map(member => String(member.name).trim()));
+      const missing = state.members.filter(member => !have.has(String(member.name).trim()));
+      missing.forEach(member => draft.members.push({ id: member.id, name: member.name }));
+      renderRewards(); showToast(missing.length ? `현재 길드원 ${missing.length}명을 추가했습니다.` : "추가할 길드원이 없습니다.");
+    }
+    if (action === "remove-reward-member") {
+      const draft = state.rewardDraft, id = button.dataset.member, member = draft.members.find(item => item.id === id);
+      const has = (draft.distributions[id] || []).length || draft.penalties[id]?.on;
+      if (has && !window.confirm(`${member?.name || "이 길드원"}의 분배·페널티 기록도 함께 지웁니다. 계속할까요?`)) return;
+      draft.members = draft.members.filter(item => item.id !== id);
+      delete draft.distributions[id]; delete draft.penalties[id];
       renderRewards();
     }
     if (action === "add-dist") { const d = state.rewardDraft.distributions; (d[button.dataset.member] ||= []).push({ item: "", qty: 1 }); renderRewards(); }
@@ -1811,7 +1829,7 @@ document.addEventListener("click", async event => {
     if (action === "remove-reward") { state.rewardDraft.rewards.splice(Number(button.dataset.index), 1); renderRewards(); }
     if (action === "save-rewards") {
       const date = state.rewardDraft.date || dateToday();
-      const payload = { ...state.rewardDraft, members: state.members.map(member => ({ id: member.id, name: member.name })) };
+      const payload = { ...state.rewardDraft, members: state.rewardDraft.members.map(member => ({ id: member.id, name: String(member.name).trim() })).filter(member => member.name) };
       await saveSnapshot("rewards", `${state.rewardDraft.title || "이벤트 분배"}${state.rewardDraft.note ? ` · ${state.rewardDraft.note}` : ""}`, payload, date);
       state.rewardDraft = null; renderRewards(); showToast("이벤트 분배 내역을 저장했습니다.");
     }
@@ -1920,8 +1938,8 @@ document.addEventListener("input", event => {
     }
   }
   if (target.dataset.rewardField) state.rewardDraft[target.dataset.rewardField] = target.value;
-  if (state.page === "rewards" && !state.historySelection.rewards && (target.dataset.rewardIndex !== undefined || target.dataset.distMember || target.dataset.penMember || target.dataset.penNote)) {
-    queueMicrotask(() => { const box = document.getElementById("reward-summary"); if (box) box.innerHTML = rewardSummaryHtml(state.rewardDraft.rewards, state.rewardDraft.distributions); const mx = document.getElementById("reward-matrix"); if (mx) mx.innerHTML = rewardMatrixHtml(rewardMatrix(state.members, state.rewardDraft.distributions, state.rewardDraft.rewards, state.rewardDraft.penalties)); });
+  if (state.page === "rewards" && !state.historySelection.rewards && (target.dataset.rewardIndex !== undefined || target.dataset.distMember || target.dataset.penMember || target.dataset.penNote || target.dataset.rmemberName !== undefined)) {
+    queueMicrotask(() => { const box = document.getElementById("reward-summary"); if (box) box.innerHTML = rewardSummaryHtml(state.rewardDraft.rewards, state.rewardDraft.distributions); const mx = document.getElementById("reward-matrix"); if (mx) mx.innerHTML = rewardMatrixHtml(rewardMatrix(state.rewardDraft.members, state.rewardDraft.distributions, state.rewardDraft.rewards, state.rewardDraft.penalties)); });
   }
   if (target.dataset.rewardIndex !== undefined) {
     const reward = state.rewardDraft.rewards[Number(target.dataset.rewardIndex)];
@@ -1934,6 +1952,10 @@ document.addEventListener("input", event => {
       else item.note = target.value;
       saveRewardPlans();
     }
+  }
+  if (target.dataset.rmemberName !== undefined) {
+    const member = state.rewardDraft.members.find(item => item.id === target.dataset.rmemberName);
+    if (member) member.name = target.value;
   }
   if (target.dataset.penMember || target.dataset.penNote) {
     const id = target.dataset.penMember || target.dataset.penNote;
