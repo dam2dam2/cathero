@@ -259,3 +259,19 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 
 .member-note-input { width: 170px; }
 .member-note { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+
+/* 길드원별 분배표: 한눈에 보기 */
+.reward-matrix { width: 100%; border-collapse: collapse; }
+.reward-matrix th, .reward-matrix td { padding: 8px 12px; border-bottom: 1px solid #edf0ed; vertical-align: middle; }
+.reward-matrix thead th { background: var(--green-pale); font-weight: 700; white-space: nowrap; }
+.reward-matrix .rm-name { position: sticky; left: 0; background: var(--paper); text-align: left; white-space: nowrap; font-weight: 600; z-index: 1; }
+.reward-matrix thead .rm-name { background: var(--green-pale); }
+.reward-matrix .rm-num { text-align: center; min-width: 64px; font-variant-numeric: tabular-nums; }
+.reward-matrix .rm-empty { color: #c3cbc5; }
+.reward-matrix .rm-text { text-align: left; min-width: 110px; }
+.reward-matrix tbody tr:nth-child(even) td { background: #fafcfa; }
+.reward-matrix tbody tr:nth-child(even) .rm-name { background: #fafcfa; }
+.reward-matrix tr.pen-row td, .reward-matrix tr.pen-row .rm-name { background: #fdeeed; }
+.reward-matrix tfoot th, .reward-matrix tfoot td { background: var(--green-pale); border-top: 2px solid var(--green); border-bottom: 0; }
+.reward-record .reward-group-body > p { margin: 4px 0 8px; line-height: 1.6; }
+.reward-record .reward-group-body h4 { color: var(--green-dark); }
