@@ -186,10 +186,23 @@ async function handleManagerApi(request, env, url) {
     if (!snapshotKinds.has(kind)) return jsonResponse({ error: "기록 종류가 올바르지 않습니다." }, 400);
     let body;
     try { body = await request.json(); } catch { return jsonResponse({ error: "요청 JSON이 올바르지 않습니다." }, 400); }
-    const title = typeof body.title === "string" ? body.title.trim() : "";
-    if (!title || title.length > 120) return jsonResponse({ error: "제목은 1~120자로 입력해 주세요." }, 400);
+    // 제목만 바꾸거나, 기록 수정 시 제목·날짜·내용(payload)을 함께 바꾼다.
+    const hasTitle = typeof body.title === "string";
+    const title = hasTitle ? body.title.trim() : "";
+    const hasPayload = body.payload !== undefined;
+    const hasDate = body.date !== undefined;
+    if (!hasTitle && !hasPayload && !hasDate) return jsonResponse({ error: "수정할 내용이 없습니다." }, 400);
+    if (hasTitle && (!title || title.length > 120)) return jsonResponse({ error: "제목은 1~120자로 입력해 주세요." }, 400);
+    if (hasDate && !isValidDate(body.date)) return jsonResponse({ error: "날짜가 올바르지 않습니다." }, 400);
+    if (hasPayload && (!body.payload || typeof body.payload !== "object" || JSON.stringify(body.payload).length > 900000)) {
+      return jsonResponse({ error: "기록 내용이 올바르지 않습니다." }, 400);
+    }
     if (kind === "rivals") await ensureRivalsTable(env);
-    await env.DB.prepare(`UPDATE ${tableFor(kind)} SET title = ? WHERE id = ? AND kind = ?`).bind(title, id, kind).run();
+    const sets = [], values = [];
+    if (hasTitle) { sets.push("title = ?"); values.push(title); }
+    if (hasDate) { sets.push("record_date = ?"); values.push(body.date); }
+    if (hasPayload) { sets.push("payload = ?"); values.push(JSON.stringify(body.payload)); }
+    await env.DB.prepare(`UPDATE ${tableFor(kind)} SET ${sets.join(", ")} WHERE id = ? AND kind = ?`).bind(...values, id, kind).run();
     return jsonResponse({ updated: true });
   }
 

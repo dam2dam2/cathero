@@ -39,7 +39,7 @@ const state = {
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
   historySelection: {}, drafts: { attendance: {}, kills: {} },
-  draftUpdatedAt: "", rewardDraft: null, rewardPlans: {}, rewardMemos: {}, lotteryDraft: null, rivalDraft: null, toastTimer: null, rivalFolded: loadRivalFolded(), rivalOcr: { boss: 1, guild: "", log: [], busy: false }
+  draftUpdatedAt: "", rewardDraft: null, rewardPlans: {}, rewardMemos: {}, rewardEditId: null, rewardDraftStash: null, lotteryDraft: null, rivalDraft: null, toastTimer: null, rivalFolded: loadRivalFolded(), rivalOcr: { boss: 1, guild: "", log: [], busy: false }
 };
 
 const KST = "Asia/Seoul";
@@ -1382,7 +1382,7 @@ function rewardHistoryHtml() {
         <div class="reward-group-body"><h4>그때의 총 보상</h4>${rewardText ? `<p>${rewardText}</p>` : `<div class="empty-state">총 보상 기록이 없습니다.</div>`}
         ${currencyDetailHtml(data)}
         <h4>길드원별 분배 상세</h4>${rewardMatrixHtml(rewardMatrix(members, dist, data.rewards || [], pens, data.memberNotes || {}))}
-        <div class="plan-actions"><button class="button button-secondary button-small" data-action="open-history" data-kind="rewards" data-id="${snap.id}">열어서 수정·복사</button><button class="button button-secondary button-small" data-action="rename-history" data-kind="rewards" data-id="${snap.id}">제목 수정</button><button class="button button-danger button-small" data-action="delete-history" data-id="${snap.id}" aria-label="${escapeHtml(snap.title)} 기록 삭제">삭제</button></div></div></details>`;
+        <div class="plan-actions"><button class="button button-secondary button-small" data-action="edit-reward" data-id="${snap.id}">수정</button><button class="button button-secondary button-small" data-action="rename-history" data-kind="rewards" data-id="${snap.id}">제목 수정</button><button class="button button-danger button-small" data-action="delete-history" data-id="${snap.id}" aria-label="${escapeHtml(snap.title)} 기록 삭제">삭제</button></div></div></details>`;
     }).join("");
     return `<details class="reward-group" data-group="${escapeHtml(name)}" ${rewardGroupOpen[name] ? "open" : ""}><summary><strong>${escapeHtml(name)}</strong><span class="chip">${snaps.length}회</span><span class="muted">최근 ${escapeHtml(snaps[0].date)}</span>${state.rewardMemos[name] ? `<span class="muted memo-peek">📝 ${escapeHtml(String(state.rewardMemos[name]).split("\n")[0].slice(0, 40))}</span>` : ""}</summary>
       <div class="reward-group-body"><h4>이벤트 메모</h4>${rewardMemoHtml(name)}<h4>다음 회차 보상 예정자</h4>${rewardPlanHtml(name)}<h4>${escapeHtml(name)} 기록 (날짜를 눌러 상세표 보기)</h4>${records}</div></details>`;
@@ -1519,7 +1519,19 @@ function updateCurrencyLive() {
   draft.members.forEach(member => { const cell = pageContent.querySelector(`[data-cur-total="${CSS.escape(member.id)}"]`); if (cell) cell.textContent = calc.per[member.id] ? fmt(calc.per[member.id]) : "-"; });
 }
 
+// 저장된 기록 수정: 기록 내용을 작성 화면으로 불러와 고친 뒤 '수정 저장'으로 그 기록을 덮어쓴다(새 기록이 생기지 않음).
+// 작성 중이던 내용은 따로 보관했다가 수정이 끝나면 되돌린다.
+function cancelRewardEdit() {
+  if (!state.rewardEditId) return;
+  state.rewardDraft = state.rewardDraftStash || null;
+  state.rewardDraftStash = null; state.rewardEditId = null;
+}
+function rewardPayloadFromDraft(draft) {
+  return { ...draft, members: draft.members.map(member => ({ id: member.id, name: String(member.name).trim() })).filter(member => member.name) };
+}
+
 function renderRewards() {
+  if (state.rewardEditId && state.historySelection.rewards) cancelRewardEdit();
   ensureRewardDraft();
   const draft = state.rewardDraft;
   const selected = getSnapshot("rewards", state.historySelection.rewards);
@@ -1536,8 +1548,8 @@ function renderRewards() {
   const dis = selected ? "disabled" : "";
   const lineHtml = (member, line, li) => distLineHtml(member, line, li, dis, selected);
   pageContent.innerHTML = `
-    <div class="toolbar"><div class="toolbar-left"><label class="field-label">행사 날짜<input class="date-input" type="date" data-reward-field="date" value="${escapeHtml(rewardSet?.date || draft.date)}" ${dis}></label><label class="field-label" style="min-width:190px">이벤트명<input type="text" data-reward-field="title" value="${escapeHtml(rewardSet?.title || draft.title)}" placeholder="예: 점령전" list="reward-events" ${dis}></label><label class="field-label" style="min-width:150px">결과 / 비고<input type="text" data-reward-field="note" value="${escapeHtml(rewardSet?.note ?? draft.note ?? "")}" placeholder="예: 2위" ${dis}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="back-current" data-kind="rewards">현재 입력으로 돌아가기</button><button class="button button-secondary" data-action="snapshot-current" data-kind="rewards">새 분배 작성</button><button class="button button-primary" data-action="copy-history" data-kind="rewards">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-reward">＋ 총 보상 항목</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-rewards">분배 기록 저장</button>`}</div></div>
-    ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
+    <div class="toolbar"><div class="toolbar-left"><label class="field-label">행사 날짜<input class="date-input" type="date" data-reward-field="date" value="${escapeHtml(rewardSet?.date || draft.date)}" ${dis}></label><label class="field-label" style="min-width:190px">이벤트명<input type="text" data-reward-field="title" value="${escapeHtml(rewardSet?.title || draft.title)}" placeholder="예: 점령전" list="reward-events" ${dis}></label><label class="field-label" style="min-width:150px">결과 / 비고<input type="text" data-reward-field="note" value="${escapeHtml(rewardSet?.note ?? draft.note ?? "")}" placeholder="예: 2위" ${dis}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="back-current" data-kind="rewards">현재 입력으로 돌아가기</button><button class="button button-secondary" data-action="snapshot-current" data-kind="rewards">새 분배 작성</button><button class="button button-secondary" data-action="copy-history" data-kind="rewards">이 기록 불러와 새로 작성</button><button class="button button-primary" data-action="edit-reward" data-id="${selected.id}">수정</button>` : state.rewardEditId ? `<button class="button button-secondary" data-action="add-reward">＋ 총 보상 항목</button><button class="button button-secondary" data-action="cancel-reward-edit">수정 취소</button><button class="button button-primary" data-action="save-reward-edit">수정 저장</button>` : `<button class="button button-secondary" data-action="add-reward">＋ 총 보상 항목</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-rewards">분배 기록 저장</button>`}</div></div>
+    ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : state.rewardEditId ? `<div class="notice" style="margin-bottom:12px">기록 수정 중 · 고친 뒤 '수정 저장'을 눌러야 반영됩니다. (작성 중이던 내용은 수정이 끝나면 그대로 돌아옵니다)</div>` : ""}
     <datalist id="reward-events">${[...new Set(state.snapshots.rewards.map(rewardEventName))].map(name => `<option value="${escapeHtml(name)}"></option>`).join("")}</datalist>
     <datalist id="reward-names">${[...new Set(rewards.map(reward => String(reward.name || "").trim()).filter(Boolean))].map(name => `<option value="${escapeHtml(name)}"></option>`).join("")}</datalist>
     <div class="split-layout"><section class="panel"><div class="panel-header"><h2>이벤트 총 보상</h2><span class="chip">${rewards.length}종</span></div><div class="panel-body"><div class="reward-items">${rewards.map((reward, index) => `<div class="reward-line${selected ? "" : " has-give"}"><input type="text" data-reward-index="${index}" data-reward-prop="name" value="${escapeHtml(reward.name)}" placeholder="보상명" ${dis}><input type="number" min="0" data-reward-index="${index}" data-reward-prop="quantity" value="${number(reward.quantity)}" aria-label="수량" ${dis}>${selected ? "" : `<button class="button button-secondary button-small" data-action="give-all" data-index="${index}" title="이 보상을 길드원 전원에게 같은 수량으로 지급">전원 지급</button><button class="button button-danger button-small" data-action="remove-reward" data-index="${index}" aria-label="보상 삭제">×</button>`}</div>`).join("")}</div></div></section>
@@ -1964,6 +1976,29 @@ document.addEventListener("click", async event => {
     if (action === "remove-dist") { const list = state.rewardDraft.distributions[button.dataset.member]; if (list) list.splice(Number(button.dataset.index), 1); renderRewards(); }
     if (action === "add-reward") { state.rewardDraft.rewards.push({ id: makeId(), name: "", quantity: 1 }); renderRewards(); }
     if (action === "remove-reward") { state.rewardDraft.rewards.splice(Number(button.dataset.index), 1); renderRewards(); }
+    if (action === "edit-reward") {
+      const snap = getSnapshot("rewards", button.dataset.id);
+      if (!snap) return;
+      if (!state.rewardEditId) state.rewardDraftStash = state.rewardDraft;
+      state.rewardEditId = snap.id;
+      state.rewardDraft = { ...structuredClone(snap.payload), date: snap.date };
+      state.historySelection.rewards = null;
+      state.page = "rewards";
+      document.querySelectorAll(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.page === "rewards"));
+      render(); showToast("기록 수정 중입니다. 고친 뒤 '수정 저장'을 눌러 주세요.");
+    }
+    if (action === "cancel-reward-edit") { cancelRewardEdit(); renderRewards(); }
+    if (action === "save-reward-edit") {
+      const draft = state.rewardDraft, id = state.rewardEditId;
+      if (!id) return;
+      const date = draft.date || dateToday();
+      const title = `${draft.title || "이벤트 분배"}${draft.note ? ` · ${draft.note}` : ""}`;
+      await api(`/api/manager/snapshots/${id}?kind=rewards`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, date, payload: rewardPayloadFromDraft(draft) }) });
+      await loadSnapshots("rewards");
+      cancelRewardEdit();
+      state.historySelection.rewards = id;
+      renderRewards(); showToast("기록을 수정했습니다.");
+    }
     if (action === "save-rewards") {
       const date = state.rewardDraft.date || dateToday();
       const payload = { ...state.rewardDraft, members: state.rewardDraft.members.map(member => ({ id: member.id, name: String(member.name).trim() })).filter(member => member.name) };
