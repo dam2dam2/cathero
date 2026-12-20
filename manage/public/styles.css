@@ -275,3 +275,10 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .reward-matrix tfoot th, .reward-matrix tfoot td { background: var(--green-pale); border-top: 2px solid var(--green); border-bottom: 0; }
 .reward-record .reward-group-body > p { margin: 4px 0 8px; line-height: 1.6; }
 .reward-record .reward-group-body h4 { color: var(--green-dark); }
+
+.cur-top { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 10px; }
+.cur-summary { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.chip-warn { background: #fbe3e1; color: var(--red); }
+.cur-assign { white-space: nowrap; }
+.cur-chip { display: inline-flex; align-items: center; gap: 3px; margin-right: 8px; cursor: pointer; font-size: 13px; }
+.cur-total { margin-left: 4px; color: var(--green-dark); }
