@@ -282,3 +282,5 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .cur-assign { white-space: nowrap; }
 .cur-chip { display: inline-flex; align-items: center; gap: 3px; margin-right: 8px; cursor: pointer; font-size: 13px; }
 .cur-total { margin-left: 4px; color: var(--green-dark); }
+
+.reward-matrix .rm-sub { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }

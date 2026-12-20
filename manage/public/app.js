@@ -1441,21 +1441,66 @@ function currencyPanelHtml(cur, members, penalties, rewards, selected) {
   const calc = currencyCalc(cur, members, penalties, rewards);
   const names = [...new Set((rewards || []).map(reward => String(reward.name || "").trim()).filter(Boolean))];
   const conds = cur.conditions || [];
-  return `<section class="panel" style="margin-top:14px"><div class="panel-header"><h2>재화 분배 규칙</h2><span id="currency-summary" class="cur-summary">${currencySummaryHtml(calc)}</span><span class="muted">총 재화를 조건별로 나눠 길드원에게 배분합니다</span></div>
-    <div class="panel-body"><div class="cur-top"><label class="field-label">분배할 재화<select data-cur-item="1" ${dis}><option value="">선택</option>${names.map(name => `<option value="${escapeHtml(name)}" ${name === cur.item ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}${cur.item && !names.includes(cur.item) ? `<option value="${escapeHtml(cur.item)}" selected>${escapeHtml(cur.item)}</option>` : ""}</select></label>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-cur-cond">＋ 조건 추가</button><button class="button button-primary button-small" data-action="cur-apply" title="조건 합계를 길드원별 분배 수량에 넣습니다">분배에 반영</button>`}</div>
+  return `<section class="panel" style="margin-top:14px"><div class="panel-header"><h2>재화 분배 규칙</h2><span id="currency-summary" class="cur-summary">${currencySummaryHtml(calc)}</span><span class="muted">조건을 고치면 길드원별 분배에 바로 반영됩니다</span></div>
+    <div class="panel-body"><div class="cur-top"><label class="field-label">분배할 재화<select data-cur-item="1" ${dis}><option value="">선택</option>${names.map(name => `<option value="${escapeHtml(name)}" ${name === cur.item ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}${cur.item && !names.includes(cur.item) ? `<option value="${escapeHtml(cur.item)}" selected>${escapeHtml(cur.item)}</option>` : ""}</select></label>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-cur-cond">＋ 조건 추가</button>`}</div>
     ${conds.length ? `<div class="table-wrap"><table class="record-table"><thead><tr><th>조건</th><th>1인당 수량</th><th>대상</th><th>소계</th>${selected ? "" : "<th></th>"}</tr></thead><tbody>${conds.map(cond => `<tr><td><input type="text" data-cur-cond="${escapeHtml(cond.id)}" data-cur-prop="name" value="${escapeHtml(cond.name)}" placeholder="예: 기본지급" ${dis}></td><td><input type="number" min="0" step="any" data-cur-cond="${escapeHtml(cond.id)}" data-cur-prop="amount" value="${number(cond.amount)}" ${dis}></td><td data-cur-count="${escapeHtml(cond.id)}">${calc.counts[cond.id]}명</td><td class="score-cell" data-cur-sub="${escapeHtml(cond.id)}">${fmt(calc.subtotals[cond.id])}</td>${selected ? "" : `<td><button class="button button-secondary button-small" data-action="cur-cond-all" data-cid="${escapeHtml(cond.id)}">전원</button><button class="button button-secondary button-small" data-action="cur-cond-none" data-cid="${escapeHtml(cond.id)}">해제</button><button class="button button-danger button-small" data-action="remove-cur-cond" data-cid="${escapeHtml(cond.id)}" aria-label="조건 삭제">×</button></td>`}</tr>`).join("")}</tbody></table></div>` : `<div class="empty-state">조건을 추가하세요. 예) 기본지급 1000, 성 점령 500, 간부진 300, 1군 200</div>`}</div></section>`;
 }
 // 이전 기록 상세: 재화 분배 내역 (조건 · 길드원별 합계)
 function currencyDetailHtml(data) {
   const cur = data.currency;
   if (!cur?.item || !(cur.conditions || []).length) return "";
-  const members = data.members || [], pens = data.penalties || {};
+  const members = data.members || [], pens = data.penalties || {}, conds = cur.conditions;
   const calc = currencyCalc(cur, members, pens, data.rewards || []);
-  const byId = new Map(cur.conditions.map(cond => [cond.id, cond]));
-  const rows = members.map(member => ({ member, ids: (cur.assign?.[member.id] || []).filter(id => byId.has(id)) })).filter(row => row.ids.length && !pens[row.member.id]?.on);
-  return `<h4>재화 분배 · ${escapeHtml(cur.item)}</h4><p>${currencySummaryHtml(calc)}</p>
-    <div class="table-wrap"><table class="record-table"><thead><tr><th>조건</th><th>1인당</th><th>대상</th><th>소계</th></tr></thead><tbody>${cur.conditions.map(cond => `<tr><td>${escapeHtml(cond.name || "-")}</td><td>${fmt(number(cond.amount))}</td><td>${calc.counts[cond.id]}명</td><td>${fmt(calc.subtotals[cond.id])}</td></tr>`).join("")}</tbody></table></div>
-    ${rows.length ? `<div class="table-wrap" style="margin-top:8px"><table class="record-table"><thead><tr><th>닉네임</th><th>적용 조건</th><th>합계</th></tr></thead><tbody>${rows.map(({ member, ids }) => `<tr><td class="name-cell">${escapeHtml(member.name)}</td><td>${ids.map(id => `${escapeHtml(byId.get(id).name || "-")} ${fmt(number(byId.get(id).amount))}`).join(" + ")}</td><td class="score-cell">${fmt(calc.per[member.id])}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  const rows = members.map(member => ({ member, ids: new Set(cur.assign?.[member.id] || []), excluded: Boolean(pens[member.id]?.on) })).filter(row => conds.some(cond => row.ids.has(cond.id)));
+  return `<h4>재화 분배 · ${escapeHtml(cur.item)} (적용 조건별)</h4><p class="cur-summary">${currencySummaryHtml(calc)}</p>
+    <div class="table-wrap"><table class="record-table reward-matrix"><thead><tr><th class="rm-name">닉네임</th>${conds.map(cond => `<th class="rm-num">${escapeHtml(cond.name || "조건")}<small class="rm-sub">1인당 ${fmt(number(cond.amount))}</small></th>`).join("")}<th class="rm-num">합계</th></tr></thead>
+    <tbody>${rows.length ? rows.map(({ member, ids, excluded }) => `<tr class="${excluded ? "pen-row" : ""}"><td class="rm-name name-cell">${escapeHtml(member.name)}${excluded ? ` <span class="pen-badge">제외</span>` : ""}</td>${conds.map(cond => `<td class="rm-num ${ids.has(cond.id) && !excluded ? "" : "rm-empty"}">${ids.has(cond.id) ? (excluded ? "<s>" + fmt(number(cond.amount)) + "</s>" : fmt(number(cond.amount))) : "·"}</td>`).join("")}<td class="rm-num"><strong>${calc.per[member.id] ? fmt(calc.per[member.id]) : "-"}</strong></td></tr>`).join("") : `<tr><td colspan="${conds.length + 2}" class="muted">조건이 적용된 길드원이 없습니다.</td></tr>`}</tbody>
+    <tfoot><tr class="summary-total"><th class="rm-name">대상 인원 · 소계</th>${conds.map(cond => `<td class="rm-num">${calc.counts[cond.id]}명 · <strong>${fmt(calc.subtotals[cond.id])}</strong></td>`).join("")}<td class="rm-num"><strong>${fmt(calc.sum)}</strong></td></tr></tfoot></table></div>`;
+}
+const distLineHtml = (member, line, li, dis, selected) => `<span class="dist-line"><input type="text" list="reward-names" data-dist-member="${escapeHtml(member.id)}" data-dist-index="${li}" data-dist-prop="item" value="${escapeHtml(line.item)}" placeholder="분배 항목" aria-label="${escapeHtml(member.name)} 분배 항목" ${dis}><input type="number" min="0" step="any" data-dist-member="${escapeHtml(member.id)}" data-dist-index="${li}" data-dist-prop="qty" value="${number(line.qty)}" aria-label="수량" ${dis}>${selected ? "" : `<button class="button button-danger button-small" data-action="remove-dist" data-member="${escapeHtml(member.id)}" data-index="${li}" aria-label="분배 항목 삭제">×</button>`}</span>`;
+// 재화 규칙을 길드원별 분배 줄에 자동 반영한다(규칙을 고칠 때마다). 규칙으로 만든 줄은 cur.applied에 기억해 두었다가 재화·조건이 바뀌면 함께 정리한다.
+function syncCurrencyLines(draft) {
+  const cur = draft.currency, item = String(cur.item || "").trim(), prev = cur.applied;
+  const dropApplied = name => draft.members.forEach(member => {
+    const lines = draft.distributions[member.id]; if (!lines) return;
+    const index = lines.findIndex(line => String(line.item || "").trim() === name && number(line.qty) === number(prev?.per?.[member.id]));
+    if (index >= 0) lines.splice(index, 1);
+  });
+  if (prev?.item && (prev.item !== item || !cur.conditions.length)) dropApplied(prev.item);
+  if (!item || !cur.conditions.length) { cur.applied = null; return; }
+  const calc = currencyCalc(cur, draft.members, draft.penalties, draft.rewards);
+  const before = prev?.item === item ? prev.per || {} : {};
+  draft.members.forEach(member => {
+    const lines = (draft.distributions[member.id] ||= []);
+    const amount = calc.per[member.id] || 0;
+    const index = lines.findIndex(line => String(line.item || "").trim() === item);
+    if (amount > 0) { if (index >= 0) lines[index].qty = amount; else lines.push({ item, qty: amount }); }
+    else if (index >= 0 && number(before[member.id]) > 0) lines.splice(index, 1);
+  });
+  cur.applied = { item, per: { ...calc.per } };
+}
+// 입력하는 즉시 화면 전체(재화 요약·조건 표·길드원별 분배·분배 현황·분배표)를 맞춘다.
+function refreshRewardLive(sync) {
+  const draft = state.rewardDraft;
+  if (!draft || state.page !== "rewards" || state.historySelection.rewards) return;
+  if (sync) syncCurrencyLines(draft);
+  updateCurrencyLive();
+  const names = [...new Set(draft.rewards.map(reward => String(reward.name || "").trim()).filter(Boolean))];
+  const select = pageContent.querySelector("[data-cur-item]");
+  if (select && document.activeElement !== select) {
+    const cur = String(draft.currency.item || "");
+    select.innerHTML = `<option value="">선택</option>${names.map(name => `<option value="${escapeHtml(name)}" ${name === cur ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}${cur && !names.includes(cur) ? `<option value="${escapeHtml(cur)}" selected>${escapeHtml(cur)}</option>` : ""}`;
+  }
+  const list = document.getElementById("reward-names"); if (list) list.innerHTML = names.map(name => `<option value="${escapeHtml(name)}"></option>`).join("");
+  draft.currency.conditions.forEach(cond => pageContent.querySelectorAll(`[data-cur-chipname="${CSS.escape(cond.id)}"]`).forEach(el => { el.textContent = cond.name || "조건"; }));
+  draft.members.forEach(member => {
+    const box = pageContent.querySelector(`[data-dist-lines="${CSS.escape(member.id)}"]`);
+    if (!box || box.contains(document.activeElement)) return;
+    const lines = draft.distributions[member.id] || [];
+    box.innerHTML = lines.map((line, li) => distLineHtml(member, line, li, "", false)).join("") || `<span class="muted">-</span>`;
+  });
+  const summary = document.getElementById("reward-summary"); if (summary) summary.innerHTML = rewardSummaryHtml(draft.rewards, draft.distributions);
+  const matrix = document.getElementById("reward-matrix"); if (matrix) matrix.innerHTML = rewardMatrixHtml(rewardMatrix(draft.members, draft.distributions, draft.rewards, draft.penalties, draft.memberNotes));
 }
 function updateCurrencyLive() {
   const draft = state.rewardDraft;
@@ -1484,7 +1529,7 @@ function renderRewards() {
   const members = rewardSet?.members || draft.members;
   const curCalc = currencyCalc(currency, members, penalties, rewards);
   const dis = selected ? "disabled" : "";
-  const lineHtml = (member, line, li) => `<span class="dist-line"><input type="text" list="reward-names" data-dist-member="${escapeHtml(member.id)}" data-dist-index="${li}" data-dist-prop="item" value="${escapeHtml(line.item)}" placeholder="분배 항목" aria-label="${escapeHtml(member.name)} 분배 항목" ${dis}><input type="number" min="0" step="any" data-dist-member="${escapeHtml(member.id)}" data-dist-index="${li}" data-dist-prop="qty" value="${number(line.qty)}" aria-label="수량" ${dis}>${selected ? "" : `<button class="button button-danger button-small" data-action="remove-dist" data-member="${escapeHtml(member.id)}" data-index="${li}" aria-label="분배 항목 삭제">×</button>`}</span>`;
+  const lineHtml = (member, line, li) => distLineHtml(member, line, li, dis, selected);
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">행사 날짜<input class="date-input" type="date" data-reward-field="date" value="${escapeHtml(rewardSet?.date || draft.date)}" ${dis}></label><label class="field-label" style="min-width:190px">이벤트명<input type="text" data-reward-field="title" value="${escapeHtml(rewardSet?.title || draft.title)}" placeholder="예: 점령전" list="reward-events" ${dis}></label><label class="field-label" style="min-width:150px">결과 / 비고<input type="text" data-reward-field="note" value="${escapeHtml(rewardSet?.note ?? draft.note ?? "")}" placeholder="예: 2위" ${dis}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="back-current" data-kind="rewards">현재 입력으로 돌아가기</button><button class="button button-secondary" data-action="snapshot-current" data-kind="rewards">새 분배 작성</button><button class="button button-primary" data-action="copy-history" data-kind="rewards">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-reward">＋ 총 보상 항목</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-rewards">분배 기록 저장</button>`}</div></div>
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
@@ -1496,7 +1541,7 @@ function renderRewards() {
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>길드원별 분배</h2><span class="chip">${members.length}명</span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-reward-member">＋ 길드원 추가</button><button class="button button-secondary button-small" data-action="load-reward-members" title="현재 길드원 중 이 목록에 없는 사람을 추가">현재 길드원 불러오기</button>`}<span class="muted">이전 이벤트는 당시 길드원으로 맞춰 추가·제외할 수 있습니다</span></div><div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th>${currency.conditions.length ? "<th>재화 조건</th>" : ""}<th>분배 항목 · 수량</th><th>보상 제외</th><th>비고</th>${selected ? "" : "<th></th>"}</tr></thead><tbody>${members.map(member => {
       const lines = distributions[member.id] || [];
       const pen = penalties[member.id] || {};
-      return `<tr class="${pen.on ? "pen-row" : ""}"><td class="name-cell">${selected ? escapeHtml(member.name) : `<input type="text" data-rmember-name="${escapeHtml(member.id)}" value="${escapeHtml(member.name)}" placeholder="닉네임" aria-label="닉네임">`}</td>${currency.conditions.length ? `<td class="cur-assign">${currency.conditions.map(cond => `<label class="cur-chip"><input type="checkbox" data-cur-assign="${escapeHtml(member.id)}" data-cur-cid="${escapeHtml(cond.id)}" ${(currency.assign?.[member.id] || []).includes(cond.id) ? "checked" : ""} ${dis}> ${escapeHtml(cond.name || "조건")}</label>`).join("")}<span class="cur-total">= <strong data-cur-total="${escapeHtml(member.id)}">${curCalc.per[member.id] ? fmt(curCalc.per[member.id]) : "-"}</strong></span></td>` : ""}<td><div class="dist-lines" data-dist-lines="${escapeHtml(member.id)}">${lines.map((line, li) => lineHtml(member, line, li)).join("") || `<span class="muted">-</span>`}</div></td><td><label class="pen-label"><input type="checkbox" data-pen-member="${escapeHtml(member.id)}" ${pen.on ? "checked" : ""} ${dis}> 보상 제외</label><input type="text" class="pen-note" data-pen-note="${escapeHtml(member.id)}" value="${escapeHtml(pen.note || "")}" placeholder="사유" ${dis}></td><td><input type="text" class="member-note-input" data-member-note="${escapeHtml(member.id)}" value="${escapeHtml(memberNotes[member.id] || "")}" placeholder="비고" aria-label="${escapeHtml(member.name)} 비고" ${dis}></td>${selected ? "" : `<td><button class="button button-secondary button-small" data-action="add-dist" data-member="${escapeHtml(member.id)}">＋ 항목</button><button class="button button-danger button-small" data-action="remove-reward-member" data-member="${escapeHtml(member.id)}" aria-label="${escapeHtml(member.name)} 제외" title="이 이벤트 당시 없던 길드원이면 제외">×</button></td>`}</tr>`;
+      return `<tr class="${pen.on ? "pen-row" : ""}"><td class="name-cell">${selected ? escapeHtml(member.name) : `<input type="text" data-rmember-name="${escapeHtml(member.id)}" value="${escapeHtml(member.name)}" placeholder="닉네임" aria-label="닉네임">`}</td>${currency.conditions.length ? `<td class="cur-assign">${currency.conditions.map(cond => `<label class="cur-chip"><input type="checkbox" data-cur-assign="${escapeHtml(member.id)}" data-cur-cid="${escapeHtml(cond.id)}" ${(currency.assign?.[member.id] || []).includes(cond.id) ? "checked" : ""} ${dis}> <span data-cur-chipname="${escapeHtml(cond.id)}">${escapeHtml(cond.name || "조건")}</span></label>`).join("")}<span class="cur-total">= <strong data-cur-total="${escapeHtml(member.id)}">${curCalc.per[member.id] ? fmt(curCalc.per[member.id]) : "-"}</strong></span></td>` : ""}<td><div class="dist-lines" data-dist-lines="${escapeHtml(member.id)}">${lines.map((line, li) => lineHtml(member, line, li)).join("") || `<span class="muted">-</span>`}</div></td><td><label class="pen-label"><input type="checkbox" data-pen-member="${escapeHtml(member.id)}" ${pen.on ? "checked" : ""} ${dis}> 보상 제외</label><input type="text" class="pen-note" data-pen-note="${escapeHtml(member.id)}" value="${escapeHtml(pen.note || "")}" placeholder="사유" ${dis}></td><td><input type="text" class="member-note-input" data-member-note="${escapeHtml(member.id)}" value="${escapeHtml(memberNotes[member.id] || "")}" placeholder="비고" aria-label="${escapeHtml(member.name)} 비고" ${dis}></td>${selected ? "" : `<td><button class="button button-secondary button-small" data-action="add-dist" data-member="${escapeHtml(member.id)}">＋ 항목</button><button class="button button-danger button-small" data-action="remove-reward-member" data-member="${escapeHtml(member.id)}" aria-label="${escapeHtml(member.name)} 제외" title="이 이벤트 당시 없던 길드원이면 제외">×</button></td>`}</tr>`;
     }).join("")}</tbody></table></div></section>
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>분배표 (한눈에 보기)</h2><span class="muted">받은 길드원만 · 길드원 × 보상</span></div><div id="reward-matrix">${rewardMatrixHtml(rewardMatrix(members, distributions, rewards, penalties, memberNotes))}</div></section>
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>다음 회차 보상 예정자${eventName ? ` · ${escapeHtml(eventName)}` : ""}</h2>${planCount ? `<span class="chip">${planCount}명</span>` : ""}${!selected && planCount ? `<button class="button button-secondary button-small" data-action="apply-plan" data-event="${escapeHtml(eventName)}">이번 분배에 반영</button>` : ""}<span class="muted">이벤트마다 따로 저장됩니다</span></div><div class="panel-body" data-plan-wrap>${rewardPlanHtml(eventName)}</div></section>
@@ -1882,7 +1927,7 @@ document.addEventListener("click", async event => {
       const cur = state.rewardDraft.currency, cid = button.dataset.cid;
       cur.conditions = cur.conditions.filter(cond => cond.id !== cid);
       Object.keys(cur.assign).forEach(id => { cur.assign[id] = cur.assign[id].filter(x => x !== cid); });
-      renderRewards();
+      syncCurrencyLines(state.rewardDraft); renderRewards();
     }
     if (action === "cur-cond-all" || action === "cur-cond-none") {
       const draft = state.rewardDraft, cid = button.dataset.cid;
@@ -1892,21 +1937,7 @@ document.addEventListener("click", async event => {
         if (action === "cur-cond-all" && !has && !draft.penalties[member.id]?.on) list.push(cid);
         if (action === "cur-cond-none" && has) draft.currency.assign[member.id] = list.filter(x => x !== cid);
       });
-      renderRewards();
-    }
-    if (action === "cur-apply") {
-      const draft = state.rewardDraft, cur = draft.currency, item = String(cur.item || "").trim();
-      if (!item) { showToast("분배할 재화를 먼저 선택하세요."); return; }
-      const calc = currencyCalc(cur, draft.members, draft.penalties, draft.rewards);
-      if (calc.sum > calc.total && !window.confirm(`배분 합계(${fmt(calc.sum)})가 총 ${item}(${fmt(calc.total)})보다 많습니다. 그래도 반영할까요?`)) return;
-      draft.members.forEach(member => {
-        const lines = (draft.distributions[member.id] ||= []);
-        const amount = calc.per[member.id] || 0;
-        const index = lines.findIndex(line => String(line.item || "").trim() === item);
-        if (amount > 0) { if (index >= 0) lines[index].qty = amount; else lines.push({ item, qty: amount }); }
-        else if (index >= 0) lines.splice(index, 1);
-      });
-      renderRewards(); showToast(`${item} 분배를 길드원별 분배에 반영했습니다.`);
+      syncCurrencyLines(draft); renderRewards();
     }
     if (action === "add-reward-member") { state.rewardDraft.members.push({ id: makeId(), name: "" }); renderRewards(); }
     if (action === "load-reward-members") {
@@ -2039,7 +2070,7 @@ document.addEventListener("input", event => {
   }
   if (target.dataset.rewardField) state.rewardDraft[target.dataset.rewardField] = target.value;
   if (state.page === "rewards" && !state.historySelection.rewards && (target.dataset.rewardIndex !== undefined || target.dataset.distMember || target.dataset.penMember || target.dataset.penNote || target.dataset.memberNote !== undefined || target.dataset.rmemberName !== undefined)) {
-    queueMicrotask(() => { const box = document.getElementById("reward-summary"); if (box) box.innerHTML = rewardSummaryHtml(state.rewardDraft.rewards, state.rewardDraft.distributions); const mx = document.getElementById("reward-matrix"); if (mx) mx.innerHTML = rewardMatrixHtml(rewardMatrix(state.rewardDraft.members, state.rewardDraft.distributions, state.rewardDraft.rewards, state.rewardDraft.penalties, state.rewardDraft.memberNotes)); });
+    queueMicrotask(() => refreshRewardLive(target.dataset.rewardIndex !== undefined));
   }
   if (target.dataset.rewardIndex !== undefined) {
     const reward = state.rewardDraft.rewards[Number(target.dataset.rewardIndex)];
@@ -2061,15 +2092,15 @@ document.addEventListener("input", event => {
       if (tr) { tr.className = tr.className.replace(/\s*grp-\d/g, ""); if (row.group) tr.classList.add(`grp-${ATT_GROUPS.indexOf(row.group) + 1}`); }
     }
   }
-  if (target.dataset.curItem !== undefined) { state.rewardDraft.currency.item = target.value; updateCurrencyLive(); }
+  if (target.dataset.curItem !== undefined) { state.rewardDraft.currency.item = target.value; refreshRewardLive(true); }
   if (target.dataset.curCond !== undefined) {
     const cond = state.rewardDraft.currency.conditions.find(item => item.id === target.dataset.curCond);
-    if (cond) { if (target.dataset.curProp === "amount") cond.amount = number(target.value); else cond.name = target.value; updateCurrencyLive(); }
+    if (cond) { if (target.dataset.curProp === "amount") cond.amount = number(target.value); else cond.name = target.value; refreshRewardLive(true); }
   }
   if (target.dataset.curAssign !== undefined) {
     const cur = state.rewardDraft.currency, list = (cur.assign[target.dataset.curAssign] ||= []), cid = target.dataset.curCid;
     cur.assign[target.dataset.curAssign] = target.checked ? [...new Set([...list, cid])] : list.filter(x => x !== cid);
-    updateCurrencyLive();
+    refreshRewardLive(true);
   }
   if (target.dataset.memberNote !== undefined) state.rewardDraft.memberNotes[target.dataset.memberNote] = target.value;
   if (target.dataset.rmemberName !== undefined) {
@@ -2079,7 +2110,7 @@ document.addEventListener("input", event => {
   if (target.dataset.penMember || target.dataset.penNote) {
     const id = target.dataset.penMember || target.dataset.penNote;
     const pen = (state.rewardDraft.penalties[id] ||= { on: false, note: "" });
-    if (target.dataset.penMember) { pen.on = target.checked; queueMicrotask(updateCurrencyLive); target.closest("tr")?.classList.toggle("pen-row", pen.on); }
+    if (target.dataset.penMember) { pen.on = target.checked; queueMicrotask(() => refreshRewardLive(true)); target.closest("tr")?.classList.toggle("pen-row", pen.on); }
     else pen.note = target.value;
   }
   if (target.dataset.distMember) {
