@@ -267,6 +267,13 @@ function strategyTimesForView() {
   return state.strategyView?.payload?.times || state.strategyTimes;
 }
 
+const TOTAL_SECONDS = [1200, 1220, 1260, 1320];
+function totalSecondsSelect(member, disabled) {
+  const current = number(member.totalMin) * 60 + number(member.totalSec);
+  const options = TOTAL_SECONDS.includes(current) ? TOTAL_SECONDS : [...TOTAL_SECONDS, current].sort((a, b) => a - b);
+  return `<select class="pick-select" data-member="${escapeHtml(member.id)}" data-prop="totalSeconds" aria-label="${escapeHtml(member.name)} 총 시간" ${disabled ? "disabled" : ""}>${options.map(sec => `<option value="${sec}" ${sec === current ? "selected" : ""}>${sec}</option>`).join("")}</select>`;
+}
+
 function scoreMember(member, times, boss) {
   const total = number(member.totalMin) * 60 + number(member.totalSec);
   const memberTimes = times[member.id] || {};
@@ -422,12 +429,11 @@ function renderStrategy() {
     </div>
     <details id="participant-basic-info" class="panel participant-settings" ${state.basicInfoOpen ? "open" : ""}>
       <summary><span>참가자 기본 정보 설정</span><span class="settings-summary-meta">${members.length}명 · 프로필/지역 격추 · 총시간</span></summary>
-      <div class="table-wrap"><table><thead><tr><th>닉네임</th><th>프로필 격추</th><th>지역 격추</th><th>총시간 분</th><th>총시간 초</th>${viewing ? "" : "<th>제외</th>"}</tr></thead><tbody>${members.map(member => `<tr>
+      <div class="table-wrap"><table><thead><tr><th>닉네임</th><th>프로필 격추</th><th>지역 격추</th><th>총시간(초)</th>${viewing ? "" : "<th>제외</th>"}</tr></thead><tbody>${members.map(member => `<tr>
         <td><input type="text" value="${escapeHtml(member.name)}" data-member="${escapeHtml(member.id)}" data-prop="name" aria-label="${escapeHtml(member.name)} 이름" ${viewing ? "disabled" : ""}></td>
         <td><input type="number" min="0" step="any" value="${number(member.profileKills)}" data-member="${escapeHtml(member.id)}" data-prop="profileKills" aria-label="${escapeHtml(member.name)} 프로필 격추" ${viewing ? "disabled" : ""}></td>
         <td><input type="number" min="0" step="any" value="${number(member.regionKills)}" data-member="${escapeHtml(member.id)}" data-prop="regionKills" aria-label="${escapeHtml(member.name)} 지역 격추" ${viewing ? "disabled" : ""}></td>
-        <td><input type="number" min="0" value="${number(member.totalMin)}" data-member="${escapeHtml(member.id)}" data-prop="totalMin" ${viewing ? "disabled" : ""}></td>
-        <td><input type="number" min="0" max="59" value="${number(member.totalSec)}" data-member="${escapeHtml(member.id)}" data-prop="totalSec" ${viewing ? "disabled" : ""}></td>
+        <td>${totalSecondsSelect(member, viewing)}</td>
         ${viewing ? "" : `<td><button class="button button-danger button-small participant-remove" data-action="remove-member" data-member="${escapeHtml(member.id)}" type="button" title="참가자 제외" aria-label="${escapeHtml(member.name)} 참가자 제외">×</button></td>`}
       </tr>`).join("")}</tbody></table></div>
     </details>
@@ -469,7 +475,39 @@ function recordHistory(kind) {
 const tvStore = (() => { try { const v = JSON.parse(localStorage.getItem("cathero-manager-table-view") || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } })();
 const tvLast = {};
 const tvSave = () => { try { localStorage.setItem("cathero-manager-table-view", JSON.stringify(tvStore)); } catch { /* 저장 불가 시 무시 */ } };
-const tvCfg = table => (tvStore[table] ||= { hidden: {}, order: [], show: false });
+const tvCfg = table => { const cfg = (tvStore[table] ||= {}); cfg.order ||= []; cfg.colOrder ||= []; cfg.colHidden ||= {}; return cfg; };
+const tvOpen = {}, tvCols = {};
+// 표의 열 숨기기·순서 바꾸기: 표(data-tv)를 그린 뒤 머리글(th) 기준으로 셀을 옮기거나 가린다. 고정 열(data-fixed)은 그대로 둔다.
+function applyTableViews() {
+  pageContent.querySelectorAll("table[data-tv]").forEach(table => {
+    const name = table.dataset.tv, cfg = tvCfg(name);
+    const headRow = table.tHead?.rows[table.tHead.rows.length - 1];
+    if (!headRow) return;
+    const ths = [...headRow.cells];
+    const idOf = th => th.dataset.col || th.textContent.replace(/[▲▼]/g, "").trim();
+    const ids = ths.map(idOf);
+    const movable = ths.map((th, i) => (th.dataset.fixed ? null : i)).filter(i => i !== null);
+    const pos = new Map(cfg.colOrder.map((id, i) => [id, i]));
+    const sorted = movable.slice().sort((a, b) => (pos.has(ids[a]) ? pos.get(ids[a]) : 1e9 + a) - (pos.has(ids[b]) ? pos.get(ids[b]) : 1e9 + b));
+    const target = ths.map((th, i) => i);
+    movable.forEach((slot, k) => { target[slot] = sorted[k]; });
+    tvCols[name] = sorted.map(i => ids[i]);
+    const rows = [...table.querySelectorAll("tr")];
+    rows.forEach(tr => {
+      const cells = [...tr.cells];
+      if (cells.length !== ths.length) return;
+      target.forEach(from => tr.appendChild(cells[from]));
+      target.forEach((from, k) => { cells[from].style.display = !ths[from].dataset.fixed && cfg.colHidden[ids[from]] ? "none" : ""; });
+    });
+  });
+  pageContent.querySelectorAll("[data-tv-panel]").forEach(box => {
+    const name = box.dataset.tvPanel, cfg = tvCfg(name), cols = tvCols[name];
+    if (!cols) { box.innerHTML = ""; return; }
+    const hiddenCount = cols.filter(id => cfg.colHidden[id]).length;
+    box.innerHTML = `<button class="button button-secondary button-small" type="button" data-action="tv-col-panel" data-table="${escapeHtml(name)}">열 설정${hiddenCount ? ` (숨김 ${hiddenCount})` : ""}</button>${tvOpen[name] ? `<div class="tv-pop">${cols.map((id, i) => `<div class="tv-pop-row ${cfg.colHidden[id] ? "off" : ""}"><button class="mini-button" type="button" data-action="tv-col-move" data-table="${escapeHtml(name)}" data-col="${escapeHtml(id)}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="앞으로">◀</button><button class="mini-button" type="button" data-action="tv-col-move" data-table="${escapeHtml(name)}" data-col="${escapeHtml(id)}" data-dir="1" ${i === cols.length - 1 ? "disabled" : ""} aria-label="뒤로">▶</button><label><input type="checkbox" data-action="tv-col-hide" data-table="${escapeHtml(name)}" data-col="${escapeHtml(id)}" ${cfg.colHidden[id] ? "" : "checked"}> ${escapeHtml(id)}</label></div>`).join("")}<button class="button button-quiet button-small" type="button" data-action="tv-col-reset" data-table="${escapeHtml(name)}">열 초기화</button></div>` : ""}`;
+  });
+}
+new MutationObserver(() => applyTableViews()).observe(pageContent, { childList: true });
 // items(기본 순서)를 저장된 순서대로 정렬하고 숨김 여부를 붙인다. 숨긴 행은 '숨긴 행 보기'를 켜기 전에는 빠진다.
 function tvEntries(table, items, nameOf, useOrder = true, sortVal = null) {
   const cfg = tvCfg(table), seen = {};
@@ -477,7 +515,7 @@ function tvEntries(table, items, nameOf, useOrder = true, sortVal = null) {
     const base = String(nameOf(item) || `#${index}`);
     seen[base] = (seen[base] || 0) + 1;
     const key = seen[base] > 1 ? `${base}#${seen[base]}` : base;
-    return { item, index, key, hidden: Boolean(cfg.hidden[key]) };
+    return { item, index, key, hidden: false };
   });
   if (useOrder && cfg.order.length) {
     const pos = new Map(cfg.order.map((key, i) => [key, i]));
@@ -491,16 +529,15 @@ function tvEntries(table, items, nameOf, useOrder = true, sortVal = null) {
   const hiddenCount = list.filter(entry => entry.hidden).length;
   return { rows: cfg.show ? list : list.filter(entry => !entry.hidden), hiddenCount, shown: cfg.show };
 }
-function tvControls(table, entry, move = true) {
+function tvControls(table, entry) {
   const attrs = `data-table="${escapeHtml(table)}" data-key="${escapeHtml(entry.key)}"`;
-  return `<div class="rank-cell">${move ? `<button class="mini-button" type="button" data-action="tv-move" ${attrs} data-dir="-1" aria-label="위로" title="위로">▲</button><button class="mini-button" type="button" data-action="tv-move" ${attrs} data-dir="1" aria-label="아래로" title="아래로">▼</button>` : ""}<button class="mini-button ${entry.hidden ? "active" : ""}" type="button" data-action="tv-hide" ${attrs} title="${entry.hidden ? "다시 표시" : "이 행 숨기기"}">${entry.hidden ? "표시" : "숨김"}</button></div>`;
+  return `<div class="rank-cell"><button class="mini-button" type="button" data-action="tv-move" ${attrs} data-dir="-1" aria-label="위로" title="위로">▲</button><button class="mini-button" type="button" data-action="tv-move" ${attrs} data-dir="1" aria-label="아래로" title="아래로">▼</button></div>`;
 }
 const tvSortTh = (table, col, label, attrs = "") => {
   const sort = tvCfg(table).sort, on = sort && sort.col === col;
   return `<th ${attrs}><button class="sort-btn ${on ? "active" : ""}" type="button" data-action="tv-sort" data-table="${table}" data-col="${col}" title="눌러서 정렬 (내림차순 → 오름차순 → 해제)">${label}${on ? (sort.dir < 0 ? " ▼" : " ▲") : ""}</button></th>`;
 };
 const dealSortValue = text => { const d = parseDeal(text); return d.m > 0 ? d.u * Math.log(1000) + Math.log(d.m) : -Infinity; };
-const tvBar = (table, view) => view.hiddenCount ? `<button class="button button-secondary button-small" data-action="tv-show" data-table="${escapeHtml(table)}">${view.shown ? "숨긴 행 가리기" : `숨긴 행 ${view.hiddenCount}개 보기`}</button>` : "";
 
 function rankControls(kind, index, row, selected) {
   if (selected) return `<span class="rank-no">${index + 1}</span>`;
@@ -612,8 +649,8 @@ function renderAttendance() {
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="back-current" data-kind="attendance">현재 입력으로 돌아가기</button><button class="button button-secondary" data-action="snapshot-current" data-kind="attendance">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="attendance">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-member-snapshot" data-kind="attendance">날짜 기록 저장</button>`}</div></div>
     <div class="notice" style="margin-bottom:12px">딜은 451AI처럼 숫자+단위로 입력합니다(A→B, Z→AA처럼 단위가 한 단계 오르면 1000배). 딜 증감은 이전 대비 배율로 표시합니다. (100AA → 1AB = ×10) 이전 값은 가장 최근 저장된 기록에서 자동으로 가져옵니다. ▲▼로 순위를 바꾸고 ●로 행을 강조합니다.</div>
-    <section class="panel"><div class="panel-header"><h2>회명표 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span>${tvBar("attendance", attView)}${selected ? "" : `<button class="button button-secondary button-small" data-action="add-attendance-member">＋ 길드원 추가</button>`}</div>
-    <div class="table-wrap"><table class="record-table rank-table"><thead><tr><th>순위</th><th>닉네임</th>${tvSortTh("attendance", "hit", "명중")}${tvSortTh("attendance", "evade", "회피")}${tvSortTh("attendance", "sub", "소계")}${tvSortTh("attendance", "deal", "딜")}<th>덱</th><th>이전 명중</th>${tvSortTh("attendance", "dHit", "명중 증감")}<th>이전 회피</th>${tvSortTh("attendance", "dEvade", "회피 증감")}<th>이전 소계</th>${tvSortTh("attendance", "dSub", "소계 증감")}<th>이전 딜</th>${tvSortTh("attendance", "dDeal", "딜 증감")}${selected ? "" : "<th>제외</th>"}<th>숨김</th></tr></thead>
+    <section class="panel"><div class="panel-header"><h2>회명표 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span><span class="tv-box" data-tv-panel="attendance"></span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-attendance-member">＋ 길드원 추가</button>`}</div>
+    <div class="table-wrap"><table class="record-table rank-table" data-tv="attendance"><thead><tr><th data-fixed="1">순위</th><th data-fixed="1">닉네임</th>${tvSortTh("attendance", "hit", "명중")}${tvSortTh("attendance", "evade", "회피")}${tvSortTh("attendance", "sub", "소계")}${tvSortTh("attendance", "deal", "딜")}<th>덱</th><th>이전 명중</th>${tvSortTh("attendance", "dHit", "명중 증감")}<th>이전 회피</th>${tvSortTh("attendance", "dEvade", "회피 증감")}<th>이전 소계</th>${tvSortTh("attendance", "dSub", "소계 증감")}<th>이전 딜</th>${tvSortTh("attendance", "dDeal", "딜 증감")}${selected ? "" : `<th data-fixed="1">제외</th>`}${selected ? `<th data-fixed="1">순서</th>` : ""}</tr></thead>
     <tbody>${attView.rows.map(({ item: row, index, key, hidden }) => {
       const calc = attendanceCalc(row);
       const input = (prop, type = "number") => `<input type="${type}" ${type === "number" ? 'step="any"' : ""} value="${escapeHtml(row[prop])}" data-att-row="${index}" data-att-prop="${prop}" ${dis}>`;
@@ -623,7 +660,7 @@ function renderAttendance() {
         <td class="muted" data-ao="prevHit">${fmt(row.prevHit)}</td><td data-ao="dHit">${deltaHtml(calc.dHit)}</td>
         <td class="muted" data-ao="prevEvade">${fmt(row.prevEvade)}</td><td data-ao="dEvade">${deltaHtml(calc.dEvade)}</td>
         <td class="muted" data-ao="prevSub">${fmt(calc.prevSub)}</td><td data-ao="dSub">${deltaHtml(calc.dSub)}</td>
-        <td class="muted" data-ao="prevDeal">${escapeHtml(row.prevDeal || "0")}</td><td data-ao="dDeal">${attendanceDealDelta(row)}</td>${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-attendance-member" data-index="${index}" aria-label="${escapeHtml(row.name || "길드원")} 제외">×</button></td>`}<td>${tvControls("attendance", { key, hidden }, Boolean(selected))}</td></tr>`;
+        <td class="muted" data-ao="prevDeal">${escapeHtml(row.prevDeal || "0")}</td><td data-ao="dDeal">${attendanceDealDelta(row)}</td>${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-attendance-member" data-index="${index}" aria-label="${escapeHtml(row.name || "길드원")} 제외">×</button></td>`}${selected ? `<td>${tvControls("attendance", { key, hidden })}</td>` : ""}</tr>`;
     }).join("")}</tbody></table></div></section>
     ${recordHistory("attendance")}`;
 }
@@ -738,10 +775,9 @@ function renderKills() {
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="back-current" data-kind="kills">현재 입력으로 돌아가기</button><button class="button button-secondary" data-action="snapshot-current" data-kind="kills">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="kills">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="import-kill-profiles">↻ 격추 불러오기</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-member-snapshot" data-kind="kills">날짜 기록 저장</button>`}</div></div>
     <div class="notice" style="margin-bottom:12px">소계 = 프로필 + 서버, 지역평균 = 해적·고양이·늑대·음식의 평균, 균격기준 = 소계 + 지역평균입니다. 순위는 균격기준 내림차순이며 정렬은 저장·새로고침·행 강조 시 갱신됩니다. 이전 기록 비교는 닉네임이 같은 사람끼리만 하며, 이전 기록이 없으면 0입니다.</div>
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>서버 격추 (전 길드원 공통)</h2></div><div class="panel-body"><div class="server-kill-grid"><label class="field-label">서버${killInput(server, 'data-kill-server="1"')}</label></div></div></section>
-    <section class="panel"><div class="panel-header"><h2>격추 기록 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span>${tvBar("kills", killView)}${selected ? "" : `<button class="button button-secondary button-small" data-action="add-kill-member">＋ 길드원 추가</button>`}</div>
-    <div class="table-wrap"><table class="record-table kills-table rank-table"><thead>
-      <tr><th rowspan="2">순위</th><th rowspan="2">닉네임</th><th colspan="9">격추점</th><th colspan="2">총점 계산</th><th colspan="6">이전 기록 비교</th>${selected ? "" : `<th rowspan="2">제외</th>`}<th rowspan="2">순서·숨김</th></tr>
-      <tr><th>프로필</th><th>서버</th>${tvSortTh("kills", "sub", "소계")}<th>해적</th><th>고양이</th><th>늑대</th><th>음식</th><th>지역평균</th>${tvSortTh("kills", "base", "균격기준")}<th>시간</th><th>총점수</th><th>이전 소계</th>${tvSortTh("kills", "dSub", "소계 증감")}<th>이전 지역평균</th><th>지역평균 증감</th><th>이전 균격기준</th>${tvSortTh("kills", "dBase", "균격기준 증감")}</tr>
+    <section class="panel"><div class="panel-header"><h2>격추 기록 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span><span class="tv-box" data-tv-panel="kills"></span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-kill-member">＋ 길드원 추가</button>`}</div>
+    <div class="table-wrap"><table class="record-table kills-table rank-table" data-tv="kills"><thead>
+      <tr><th data-fixed="1">순위</th><th data-fixed="1">닉네임</th><th>프로필</th><th>서버</th>${tvSortTh("kills", "sub", "소계")}<th>해적</th><th>고양이</th><th>늑대</th><th>음식</th><th>지역평균</th>${tvSortTh("kills", "base", "균격기준")}<th>시간</th><th>총점수</th><th>이전 소계</th>${tvSortTh("kills", "dSub", "소계 증감")}<th>이전 지역평균</th><th>지역평균 증감</th><th>이전 균격기준</th>${tvSortTh("kills", "dBase", "균격기준 증감")}${selected ? "" : `<th data-fixed="1">제외</th>`}<th data-fixed="1">순서</th></tr>
     </thead><tbody>${killView.rows.map(({ item: row, index, key, hidden }) => {
       const calc = killCalc(row, server);
       const cmp = killPrevCompare(row, server, prevData);
@@ -759,8 +795,8 @@ function renderKills() {
         <td class="muted" data-ko="prevRegion" data-i="${index}">${fmt(cmp.prevRegion)}</td><td data-ko="dRegion" data-i="${index}">${deltaHtml(cmp.dRegion)}</td>
         <td class="muted" data-ko="prevBase" data-i="${index}">${fmt(cmp.prevBase)}</td><td data-ko="dBase" data-i="${index}">${deltaHtml(cmp.dBase)}</td>${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-kill-member" data-index="${index}" aria-label="${escapeHtml(row.name)} 제외">×</button></td>`}<td>${tvControls("kills", { key, hidden })}</td></tr>`;
     }).join("")}</tbody></table></div></section>
-    <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>일격 분배표</h2>${tvBar("strike", strikeView)}<span class="muted">일격 점수 = 균격기준 − 서버 · 기준 숫자를 수정하면 O/X가 바뀝니다</span></div>
-    <div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>일격 점수</th>${tiers.map((tier, ti) => `<th>${tier.label} <input type="number" class="tier-input" step="any" value="${escapeHtml(tier.need)}" data-kill-tier="${ti}" aria-label="${tier.label} 기준" ${dis}></th>`).join("")}<th>순서·숨김</th></tr></thead>
+    <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>일격 분배표</h2><span class="tv-box" data-tv-panel="strike"></span><span class="muted">일격 점수 = 균격기준 − 서버 · 기준 숫자를 수정하면 O/X가 바뀝니다</span></div>
+    <div class="table-wrap"><table class="record-table" data-tv="strike"><thead><tr><th data-fixed="1">닉네임</th><th>일격 점수</th>${tiers.map((tier, ti) => `<th>${tier.label} <input type="number" class="tier-input" step="any" value="${escapeHtml(tier.need)}" data-kill-tier="${ti}" aria-label="${tier.label} 기준" ${dis}></th>`).join("")}<th data-fixed="1">순서</th></tr></thead>
     <tbody>${strikeView.rows.map(({ item: { row, index, strike }, key, hidden }) => {
       return `<tr class="${row.highlight ? "row-highlight" : ""}${hidden ? " row-hidden" : ""}"><td class="name-cell" data-kill-name-cell="${index}">${escapeHtml(row.name)}</td><td class="score-cell" data-ko="strike" data-i="${index}">${fmt(strike)}</td>${tiers.map((tier, ti) => `<td class="mark-cell" data-ko="tier${ti}" data-i="${index}">${markHtml(strike, tier.need)}</td>`).join("")}<td>${tvControls("strike", { key, hidden })}</td></tr>`;
     }).join("")}</tbody></table></div></section>
@@ -963,15 +999,15 @@ function renderRivals() {
   const sumViews = guilds.map((guild, gi) => tvEntries(`rival:${gi}`, guild.members, member => member.name));
   const bossHead = RIVAL_BOSSES.map(boss => `<th>B${boss}<small class="boss-name" data-boss-name-label="${boss}">${nameText(boss)}</small></th>`).join("");
   const bossHeadEdit = RIVAL_BOSSES.map(boss => selected
-    ? `<th>B${boss}<small class="boss-name">${nameText(boss)}</small></th>`
-    : `<th>B${boss}<input type="text" class="boss-name-input" value="${nameText(boss)}" placeholder="보스 이름" data-rival-bossname="${boss}" aria-label="B${boss} 보스 이름"></th>`).join("");
+    ? `<th data-col="B${boss}">B${boss}<small class="boss-name">${nameText(boss)}</small></th>`
+    : `<th data-col="B${boss}">B${boss}<input type="text" class="boss-name-input" value="${nameText(boss)}" placeholder="보스 이름" data-rival-bossname="${boss}" aria-label="B${boss} 보스 이름"></th>`).join("");
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">균격 날짜<input class="date-input" type="date" data-rival-field="date" value="${escapeHtml(data.date || dateToday())}" ${dis}></label><label class="field-label" style="min-width:190px">제목<input type="text" data-rival-field="title" value="${escapeHtml(data.title || "")}" placeholder="예: 12월 5일 균격" ${dis}></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="back-current" data-kind="rivals">현재 입력으로 돌아가기</button><button class="button button-secondary" data-action="snapshot-current" data-kind="rivals">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="rivals">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-rival-guild">＋ 길드 추가</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-rivals">기록 저장</button>`}</div></div>
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
     ${selected ? "" : rivalOcrPanel(guilds)}
-    <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">보스별 길드 점수 요약</h2><span class="chip">${guilds.length}개 길드</span>${guilds.map((guild, gi) => `<span class="chip">${escapeHtml(guild.name || `길드 ${gi + 1}`)} ${guild.members.length}명</span>`).join("")}</div>
-      <div class="table-wrap"><table class="record-table"><thead><tr><th>길드</th><th>합계</th><th>예상총점</th>${bossHeadEdit}<th>순서·숨김</th></tr></thead><tbody>
-      ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${rivalFoldButton(guild, gi, "s")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td><td class="est-cell" data-ro="gx:${gi}"><strong>${escapeHtml(rivalGuildTotalText(guild, data))}</strong></td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}<td>${tvBar(`rival:${gi}`, sumViews[gi])}</td></tr>${rivalFolded(guild, gi, "s") ? "" : sumViews[gi].rows.map(({ item: member, index: mi, key, hidden }) => `<tr class="rival-member-row${hidden ? " row-hidden" : ""}"><td class="name-cell" data-ro="mn:${gi}:${mi}">${rivalNameHtml(member, data)}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td><td class="est-cell" data-ro="mx:${gi}:${mi}">${escapeHtml(rivalTotalText(member, data)) || "-"}</td>${RIVAL_BOSSES.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}<td>${tvControls(`rival:${gi}`, { key, hidden })}</td></tr>`).join("")}`).join("")}
+    <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">보스별 길드 점수 요약</h2><span class="tv-box" data-tv-panel="rival-sum"></span><span class="chip">${guilds.length}개 길드</span>${guilds.map((guild, gi) => `<span class="chip">${escapeHtml(guild.name || `길드 ${gi + 1}`)} ${guild.members.length}명</span>`).join("")}</div>
+      <div class="table-wrap"><table class="record-table" data-tv="rival-sum"><thead><tr><th data-fixed="1">길드</th><th>합계</th><th>예상총점</th>${bossHeadEdit}<th data-fixed="1">순서</th></tr></thead><tbody>
+      ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${rivalFoldButton(guild, gi, "s")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td><td class="est-cell" data-ro="gx:${gi}"><strong>${escapeHtml(rivalGuildTotalText(guild, data))}</strong></td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}<td></td></tr>${rivalFolded(guild, gi, "s") ? "" : sumViews[gi].rows.map(({ item: member, index: mi, key, hidden }) => `<tr class="rival-member-row${hidden ? " row-hidden" : ""}"><td class="name-cell" data-ro="mn:${gi}:${mi}">${rivalNameHtml(member, data)}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td><td class="est-cell" data-ro="mx:${gi}:${mi}">${escapeHtml(rivalTotalText(member, data)) || "-"}</td>${RIVAL_BOSSES.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}<td>${tvControls(`rival:${gi}`, { key, hidden })}</td></tr>`).join("")}`).join("")}
       </tbody></table></div></section>
     ${guilds.map((guild, gi) => `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 style="display:flex;align-items:center;gap:6px">${rivalFoldButton(guild, gi, "i")}<input type="text" class="guild-name-input" value="${escapeHtml(guild.name)}" placeholder="길드명" data-rival-guild="${gi}" data-rival-prop="name" aria-label="길드명" ${dis}></h2><span class="chip">${guild.members.length}명</span>${rivalFolded(guild, gi, "i") ? `<span class="chip">합계 ${formatNumber(rivalGuildTotal(guild))}</span>` : ""}${selected ? "" : `<div class="toolbar-right"><button class="button button-secondary button-small" data-action="add-rival-member" data-guild="${gi}">＋ 닉네임 추가</button><button class="button button-danger button-small" data-action="remove-rival-guild" data-guild="${gi}">길드 삭제</button></div>`}</div>
       ${rivalFolded(guild, gi, "i") ? "" : `<div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>합계</th>${bossHead}${selected ? "" : "<th>제외</th>"}</tr></thead><tbody>
@@ -1563,21 +1599,24 @@ document.addEventListener("click", async event => {
       else cfg.sort = null;
       tvSave(); render();
     }
-    if (action === "tv-hide" || action === "tv-show" || action === "tv-move") {
+    if (action === "tv-move") {
       const table = button.dataset.table, cfg = tvCfg(table), key = button.dataset.key;
-      if (action === "tv-hide") { if (cfg.hidden[key]) delete cfg.hidden[key]; else cfg.hidden[key] = true; }
-      else if (action === "tv-show") cfg.show = !cfg.show;
-      else {
-        const all = (tvLast[table] || []).slice();
-        const visible = all.filter(k => cfg.show || !cfg.hidden[k]);
-        const vi = visible.indexOf(key), target = visible[vi + Number(button.dataset.dir)];
-        if (vi < 0 || target === undefined) return;
-        const a = all.indexOf(key), b = all.indexOf(target);
-        [all[a], all[b]] = [all[b], all[a]];
-        cfg.order = all; cfg.sort = null;
-      }
+      const all = (tvLast[table] || []).slice();
+      const a = all.indexOf(key), b = a + Number(button.dataset.dir);
+      if (a < 0 || b < 0 || b >= all.length) return;
+      [all[a], all[b]] = [all[b], all[a]];
+      cfg.order = all; cfg.sort = null;
       tvSave(); render();
     }
+    if (action === "tv-col-panel") { const t = button.dataset.table; tvOpen[t] = !tvOpen[t]; render(); }
+    if (action === "tv-col-hide") { const cfg = tvCfg(button.dataset.table), id = button.dataset.col; if (cfg.colHidden[id]) delete cfg.colHidden[id]; else cfg.colHidden[id] = true; tvSave(); render(); }
+    if (action === "tv-col-move") {
+      const t = button.dataset.table, cfg = tvCfg(t), ids = (tvCols[t] || []).slice(), a = ids.indexOf(button.dataset.col), b = a + Number(button.dataset.dir);
+      if (a < 0 || b < 0 || b >= ids.length) return;
+      [ids[a], ids[b]] = [ids[b], ids[a]];
+      cfg.colOrder = ids; tvSave(); render();
+    }
+    if (action === "tv-col-reset") { const cfg = tvCfg(button.dataset.table); cfg.colOrder = []; cfg.colHidden = {}; tvSave(); render(); }
     if (action === "toggle-highlight") {
       const row = state.drafts[button.dataset.kind].rows[Number(button.dataset.index)];
       if (row) { row.highlight = !row.highlight; render(); }
@@ -1646,7 +1685,8 @@ document.addEventListener("input", event => {
   if (target.dataset.member && target.dataset.prop) {
     const member = state.members.find(item => item.id === target.dataset.member);
     if (member) {
-      member[target.dataset.prop] = target.dataset.prop === "name" ? target.value : number(target.value);
+      if (target.dataset.prop === "totalSeconds") { const sec = number(target.value); member.totalMin = Math.floor(sec / 60); member.totalSec = sec % 60; }
+      else member[target.dataset.prop] = target.dataset.prop === "name" ? target.value : number(target.value);
       if (target.dataset.prop === "name") {
         const navChip = pageContent.querySelector(`[data-strategy-row="${CSS.escape(member.id)}"] .name-cell`);
         if (navChip) navChip.dataset.name = member.name;
