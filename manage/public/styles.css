@@ -256,3 +256,6 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .grp-badge { display: inline-block; border-radius: 10px; font-size: 12px; padding: 1px 8px; color: #1d2924; }
 .grp-badge.grp-1 { background: #bfe3c9; } .grp-badge.grp-2 { background: #bcd3f5; } .grp-badge.grp-3 { background: #f6d9a0; }
 .grp-badge.grp-4 { background: #d9c6f0; } .grp-badge.grp-5 { background: #d3d3d3; }
+
+.member-note-input { width: 170px; }
+.member-note { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
