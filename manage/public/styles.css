@@ -246,3 +246,13 @@ td input { width: 100%; height: 32px; font-size: 12px; }
 
 .reward-record { border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; background: #fafcfa; }
 .reward-record > summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; cursor: pointer; padding: 9px 12px; }
+
+/* 회명표 군(그룹)별 행 색 */
+tr.grp-1:not(.row-highlight) td { background: #e6f4ea; }
+tr.grp-2:not(.row-highlight) td { background: #e5eefb; }
+tr.grp-3:not(.row-highlight) td { background: #fdf0d9; }
+tr.grp-4:not(.row-highlight) td { background: #f0e8fa; }
+tr.grp-5:not(.row-highlight) td { background: #ececec; }
+.grp-badge { display: inline-block; border-radius: 10px; font-size: 12px; padding: 1px 8px; color: #1d2924; }
+.grp-badge.grp-1 { background: #bfe3c9; } .grp-badge.grp-2 { background: #bcd3f5; } .grp-badge.grp-3 { background: #f6d9a0; }
+.grp-badge.grp-4 { background: #d9c6f0; } .grp-badge.grp-5 { background: #d3d3d3; }

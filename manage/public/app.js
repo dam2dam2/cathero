@@ -574,18 +574,22 @@ function dealDeltaHtml(current, previous) {
   return `<span class="${ratio > 1 ? "delta-up" : "delta-down"}">×${text}</span>`;
 }
 
+// 회명표 행 그룹(군): 행마다 1~5군 중 하나를 골라 색으로 구분한다.
+const ATT_GROUPS = ["1군", "2군", "3군", "4군", "5군"];
+const attGroupOf = value => (ATT_GROUPS.includes(value) ? value : "");
+const attGroupClass = group => (group ? ` grp-${ATT_GROUPS.indexOf(group) + 1}` : "");
 function normalizeAttendanceRows(payload) {
   if (Array.isArray(payload?.rows)) {
     return payload.rows.map(row => ({
       id: String(row.id || makeId()), name: String(row.name || ""),
       hit: number(row.hit), evade: number(row.evade), deal: String(row.deal ?? ""), deck: String(row.deck ?? ""),
-      highlight: Boolean(row.highlight),
+      highlight: Boolean(row.highlight), group: attGroupOf(row.group),
       prevHit: number(row.prevHit), prevEvade: number(row.prevEvade), prevDeal: String(row.prevDeal ?? "")
     }));
   }
   return (payload?.entries || []).map(entry => ({
     id: String(entry.id || makeId()), name: String(entry.name || ""),
-    hit: 0, evade: 0, deal: "", deck: String(entry.value ?? ""), highlight: false, prevHit: 0, prevEvade: 0, prevDeal: ""
+    hit: 0, evade: 0, deal: "", deck: String(entry.value ?? ""), highlight: false, group: "", prevHit: 0, prevEvade: 0, prevDeal: ""
   }));
 }
 
@@ -604,7 +608,7 @@ function initAttendanceDraft() {
   draft.rows = ordered.map(([member, prev]) => ({
     id: member.id, name: member.name,
     hit: prev ? prev.hit : 0, evade: prev ? prev.evade : 0, deal: prev ? prev.deal : "", deck: prev ? prev.deck : "",
-    highlight: prev ? prev.highlight : false,
+    highlight: prev ? prev.highlight : false, group: prev ? attGroupOf(prev.group) : "",
     hasPrev: Boolean(prev),
     prevHit: prev ? prev.hit : 0, prevEvade: prev ? prev.evade : 0, prevDeal: prev ? prev.deal : ""
   }));
@@ -645,18 +649,19 @@ function renderAttendance() {
   const rows = selected ? attendanceRowsWithPrev(selected) : state.drafts.attendance.rows;
   const date = selected?.date || state.drafts.attendance._date || dateToday();
   const dis = selected ? "disabled" : "";
-  const attSort = (col, row) => { const c = attendanceCalc(row); return { hit: row.hit, evade: row.evade, sub: c.sub, deal: dealSortValue(row.deal), dHit: c.dHit, dEvade: c.dEvade, dSub: c.dSub, dDeal: row.hasPrev === false ? Infinity : dealRatio(row.deal, row.prevDeal) }[col]; };
+  const attSort = (col, row) => { const c = attendanceCalc(row); return { group: row.group ? ATT_GROUPS.indexOf(row.group) : 99, hit: row.hit, evade: row.evade, sub: c.sub, deal: dealSortValue(row.deal), dHit: c.dHit, dEvade: c.dEvade, dSub: c.dSub, dDeal: row.hasPrev === false ? Infinity : dealRatio(row.deal, row.prevDeal) }[col]; };
   const attView = tvEntries("attendance", rows, row => row.name, Boolean(selected), attSort);
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">기록 날짜<input class="date-input" type="date" data-field="record-date" value="${escapeHtml(date)}" ${dis}></label>${selected ? `<span class="chip">이전 기록 보기</span>` : ""}</div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="back-current" data-kind="attendance">현재 입력으로 돌아가기</button><button class="button button-secondary" data-action="snapshot-current" data-kind="attendance">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="attendance">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-member-snapshot" data-kind="attendance">날짜 기록 저장</button>`}</div></div>
     <div class="notice" style="margin-bottom:12px">딜은 451AI처럼 숫자+단위로 입력합니다(A→B, Z→AA처럼 단위가 한 단계 오르면 1000배). 딜 증감은 이전 대비 배율로 표시합니다. (100AA → 1AB = ×10) 이전 값은 가장 최근 저장된 기록에서 자동으로 가져옵니다. ▲▼로 순위를 바꾸고 ●로 행을 강조합니다.</div>
-    <section class="panel"><div class="panel-header"><h2>회명표 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span><span class="tv-box" data-tv-panel="attendance"></span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-attendance-member">＋ 길드원 추가</button>`}</div>
-    <div class="table-wrap"><table class="record-table rank-table" data-tv="attendance"><thead><tr><th data-fixed="1">순위</th><th data-fixed="1">닉네임</th>${tvSortTh("attendance", "hit", "명중")}${tvSortTh("attendance", "evade", "회피")}${tvSortTh("attendance", "sub", "소계")}${tvSortTh("attendance", "deal", "딜")}<th>덱</th><th>이전 명중</th>${tvSortTh("attendance", "dHit", "명중 증감")}<th>이전 회피</th>${tvSortTh("attendance", "dEvade", "회피 증감")}<th>이전 소계</th>${tvSortTh("attendance", "dSub", "소계 증감")}<th>이전 딜</th>${tvSortTh("attendance", "dDeal", "딜 증감")}${selected ? "" : `<th data-fixed="1">제외</th>`}${selected ? `<th data-fixed="1">순서</th>` : ""}</tr></thead>
+    <section class="panel"><div class="panel-header"><h2>회명표 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span>${ATT_GROUPS.map(group => ({ group, count: rows.filter(row => row.group === group).length })).filter(item => item.count).map(item => `<span class="grp-badge grp-${ATT_GROUPS.indexOf(item.group) + 1}">${item.group} ${item.count}명</span>`).join("")}<span class="tv-box" data-tv-panel="attendance"></span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-attendance-member">＋ 길드원 추가</button>`}</div>
+    <div class="table-wrap"><table class="record-table rank-table" data-tv="attendance"><thead><tr><th data-fixed="1">순위</th><th data-fixed="1">닉네임</th>${tvSortTh("attendance", "group", "군")}${tvSortTh("attendance", "hit", "명중")}${tvSortTh("attendance", "evade", "회피")}${tvSortTh("attendance", "sub", "소계")}${tvSortTh("attendance", "deal", "딜")}<th>덱</th><th>이전 명중</th>${tvSortTh("attendance", "dHit", "명중 증감")}<th>이전 회피</th>${tvSortTh("attendance", "dEvade", "회피 증감")}<th>이전 소계</th>${tvSortTh("attendance", "dSub", "소계 증감")}<th>이전 딜</th>${tvSortTh("attendance", "dDeal", "딜 증감")}${selected ? "" : `<th data-fixed="1">제외</th>`}${selected ? `<th data-fixed="1">순서</th>` : ""}</tr></thead>
     <tbody>${attView.rows.map(({ item: row, index, key, hidden }) => {
       const calc = attendanceCalc(row);
       const input = (prop, type = "number") => `<input type="${type}" ${type === "number" ? 'step="any"' : ""} value="${escapeHtml(row[prop])}" data-att-row="${index}" data-att-prop="${prop}" ${dis}>`;
-      return `<tr class="${row.highlight ? "row-highlight" : ""}${hidden ? " row-hidden" : ""}" data-att-tr="${index}">
+      return `<tr class="${row.highlight ? "row-highlight" : ""}${attGroupClass(row.group)}${hidden ? " row-hidden" : ""}" data-att-tr="${index}">
         <td>${rankControls("attendance", index, row, selected)}</td><td class="name-cell">${selected ? escapeHtml(row.name) : `<input type="text" value="${escapeHtml(row.name)}" placeholder="닉네임" data-att-name="${index}" aria-label="닉네임">`}</td>
+        <td>${selected ? (row.group ? `<span class="grp-badge grp-${ATT_GROUPS.indexOf(row.group) + 1}">${row.group}</span>` : "-") : `<select class="pick-select" data-att-group="${index}" aria-label="군"><option value="">-</option>${ATT_GROUPS.map(group => `<option value="${group}" ${group === row.group ? "selected" : ""}>${group}</option>`).join("")}</select>`}</td>
         <td>${input("hit")}</td><td>${input("evade")}</td><td data-ao="sub">${fmt(calc.sub)}</td><td>${input("deal", "text")}</td><td>${input("deck", "text")}</td>
         <td class="muted" data-ao="prevHit">${fmt(row.prevHit)}</td><td data-ao="dHit">${deltaHtml(calc.dHit)}</td>
         <td class="muted" data-ao="prevEvade">${fmt(row.prevEvade)}</td><td data-ao="dEvade">${deltaHtml(calc.dEvade)}</td>
@@ -1707,8 +1712,9 @@ document.addEventListener("click", async event => {
     }
     if (action === "tv-sort") {
       const cfg = tvCfg(button.dataset.table), col = button.dataset.col;
-      if (!cfg.sort || cfg.sort.col !== col) cfg.sort = { col, dir: -1 };
-      else if (cfg.sort.dir < 0) cfg.sort = { col, dir: 1 };
+      const first = col === "group" ? 1 : -1;
+      if (!cfg.sort || cfg.sort.col !== col) cfg.sort = { col, dir: first };
+      else if (cfg.sort.dir === first) cfg.sort = { col, dir: -first };
       else cfg.sort = null;
       tvSave(); render();
     }
@@ -1741,7 +1747,7 @@ document.addEventListener("click", async event => {
       renderRivals();
     }
     if (action === "add-attendance-member") {
-      state.drafts.attendance.rows.push({ id: makeId(), name: "", hit: 0, evade: 0, deal: "", deck: "", highlight: false, hasPrev: false, prevHit: 0, prevEvade: 0, prevDeal: "" });
+      state.drafts.attendance.rows.push({ id: makeId(), name: "", hit: 0, evade: 0, deal: "", deck: "", highlight: false, group: "", hasPrev: false, prevHit: 0, prevEvade: 0, prevDeal: "" });
       renderAttendance();
     }
     if (action === "remove-attendance-member") {
@@ -1945,6 +1951,14 @@ document.addEventListener("input", event => {
       if (target.dataset.planProp === "member") { item.memberId = target.value; item.name = state.members.find(member => member.id === target.value)?.name || ""; }
       else item.note = target.value;
       saveRewardPlans();
+    }
+  }
+  if (target.dataset.attGroup !== undefined) {
+    const row = state.drafts.attendance.rows[Number(target.dataset.attGroup)];
+    if (row) {
+      row.group = attGroupOf(target.value);
+      const tr = target.closest("tr");
+      if (tr) { tr.className = tr.className.replace(/\s*grp-\d/g, ""); if (row.group) tr.classList.add(`grp-${ATT_GROUPS.indexOf(row.group) + 1}`); }
     }
   }
   if (target.dataset.rmemberName !== undefined) {
