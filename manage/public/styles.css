@@ -207,3 +207,13 @@ td input { width: 100%; height: 32px; font-size: 12px; }
 .app-shell.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
 .app-shell.sidebar-collapsed .sidebar { display: none; }
 @media (max-width: 700px) { .sidebar-toggle { display: none; } .app-shell.sidebar-collapsed .sidebar { display: block; } }
+
+.row-hidden { opacity: .45; }
+.row-hidden td { text-decoration: line-through; text-decoration-color: rgba(128,128,128,.5); }
+.row-hidden td:last-child { text-decoration: none; }
+
+.sort-btn { background: none; border: 0; color: inherit; font: inherit; font-weight: inherit; cursor: pointer; padding: 0; white-space: nowrap; }
+.sort-btn:hover, .sort-btn.active { color: var(--accent, #7aa2ff); }
+
+.sort-btn { background: none; border: 0; color: inherit; font: inherit; font-weight: inherit; cursor: pointer; padding: 0; white-space: nowrap; }
+.sort-btn:hover, .sort-btn.active { color: var(--accent, #7aa2ff); }
