@@ -1479,10 +1479,10 @@ function renderRewards() {
   const penalties = rewardSet ? (rewardSet.penalties || {}) : draft.penalties;
   const memberNotes = rewardSet ? (rewardSet.memberNotes || {}) : draft.memberNotes;
   const currency = rewardSet ? (rewardSet.currency || emptyCurrency()) : draft.currency;
-  const curCalc = currencyCalc(currency, members, penalties, rewards);
   const eventName = String((rewardSet ? rewardEventName(selected) : draft.title) || "").trim();
   const planCount = eventName ? rewardPlanOf(eventName).filter(item => item.memberId).length : 0;
   const members = rewardSet?.members || draft.members;
+  const curCalc = currencyCalc(currency, members, penalties, rewards);
   const dis = selected ? "disabled" : "";
   const lineHtml = (member, line, li) => `<span class="dist-line"><input type="text" list="reward-names" data-dist-member="${escapeHtml(member.id)}" data-dist-index="${li}" data-dist-prop="item" value="${escapeHtml(line.item)}" placeholder="분배 항목" aria-label="${escapeHtml(member.name)} 분배 항목" ${dis}><input type="number" min="0" step="any" data-dist-member="${escapeHtml(member.id)}" data-dist-index="${li}" data-dist-prop="qty" value="${number(line.qty)}" aria-label="수량" ${dis}>${selected ? "" : `<button class="button button-danger button-small" data-action="remove-dist" data-member="${escapeHtml(member.id)}" data-index="${li}" aria-label="분배 항목 삭제">×</button>`}</span>`;
   pageContent.innerHTML = `
