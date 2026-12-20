@@ -767,7 +767,7 @@ function renderKills() {
   const ranks = killRanks(rows, server);
   const prevData = killsPreviousData(selected);
   killsPrevCache = prevData;
-  const killSort = (col, row) => { const c = killCalc(row, server), m = killPrevCompare(row, server, prevData); return { sub: c.sub, base: c.base, dSub: m.dSub, dBase: m.dBase }[col]; };
+  const killSort = (col, row) => { const c = killCalc(row, server), m = killPrevCompare(row, server, prevData); return { sub: c.sub, base: c.base, dSub: m.dSub, dBase: m.dBase, seconds: killRowSeconds(row), total: killTotalScore(row) }[col]; };
   const killView = tvEntries("kills", rows, row => row.name, true, killSort);
   const strikeView = tvEntries("strike", rows.map((row, index) => ({ row, index, strike: killCalc(row, server).strike })).sort((a, b) => b.strike - a.strike), x => x.row.name);
   const killInput = (value, attrs) => `<input type="number" step="any" value="${escapeHtml(value)}" ${attrs} ${dis}>`;
@@ -777,7 +777,7 @@ function renderKills() {
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>서버 격추 (전 길드원 공통)</h2></div><div class="panel-body"><div class="server-kill-grid"><label class="field-label">서버${killInput(server, 'data-kill-server="1"')}</label></div></div></section>
     <section class="panel"><div class="panel-header"><h2>격추 기록 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span><span class="tv-box" data-tv-panel="kills"></span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-kill-member">＋ 길드원 추가</button>`}</div>
     <div class="table-wrap"><table class="record-table kills-table rank-table" data-tv="kills"><thead>
-      <tr><th data-fixed="1">순위</th><th data-fixed="1">닉네임</th><th>프로필</th><th>서버</th>${tvSortTh("kills", "sub", "소계")}<th>해적</th><th>고양이</th><th>늑대</th><th>음식</th><th>지역평균</th>${tvSortTh("kills", "base", "균격기준")}<th>시간</th><th>총점수</th><th>이전 소계</th>${tvSortTh("kills", "dSub", "소계 증감")}<th>이전 지역평균</th><th>지역평균 증감</th><th>이전 균격기준</th>${tvSortTh("kills", "dBase", "균격기준 증감")}${selected ? "" : `<th data-fixed="1">제외</th>`}<th data-fixed="1">순서</th></tr>
+      <tr><th data-fixed="1">순위</th><th data-fixed="1">닉네임</th><th>프로필</th><th>서버</th>${tvSortTh("kills", "sub", "소계")}<th>해적</th><th>고양이</th><th>늑대</th><th>음식</th><th>지역평균</th>${tvSortTh("kills", "base", "균격기준")}${tvSortTh("kills", "seconds", "시간")}${tvSortTh("kills", "total", "총점수")}<th>이전 소계</th>${tvSortTh("kills", "dSub", "소계 증감")}<th>이전 지역평균</th><th>지역평균 증감</th><th>이전 균격기준</th>${tvSortTh("kills", "dBase", "균격기준 증감")}${selected ? "" : `<th data-fixed="1">제외</th>`}<th data-fixed="1">순서</th></tr>
     </thead><tbody>${killView.rows.map(({ item: row, index, key, hidden }) => {
       const calc = killCalc(row, server);
       const cmp = killPrevCompare(row, server, prevData);
