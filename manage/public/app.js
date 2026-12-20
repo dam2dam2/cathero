@@ -1362,35 +1362,26 @@ function rewardHistoryHtml() {
   const groups = new Map();
   list.forEach(snapshot => { const name = rewardEventName(snapshot); if (!groups.has(name)) groups.set(name, []); groups.get(name).push(snapshot); });
   return [...groups].map(([name, snaps]) => {
-    const totals = new Map(), merged = {}, members = [], seen = new Set(), penalized = {};
-    snaps.forEach(snap => {
-      const data = snap.payload || {};
-      (data.rewards || []).forEach(reward => { const key = String(reward.name || "").trim(); if (key) totals.set(key, (totals.get(key) || 0) + number(reward.quantity)); });
-      const dist = rewardDistributions(data);
-      (data.members || []).forEach(member => {
-        const lines = dist[member.id] || [], pen = data.penalties?.[member.id]?.on;
-        if (!lines.length && !pen) return;
-        if (!seen.has(member.name)) { seen.add(member.name); members.push({ id: member.name, name: member.name }); }
-        if (lines.length) (merged[member.name] ||= []).push(...lines);
-        if (pen) penalized[member.name] = (penalized[member.name] || 0) + 1;
-      });
-    });
-    const penaltyMap = Object.fromEntries(Object.entries(penalized).map(([n, c]) => [n, { on: true, note: `${c}회` }]));
-    const matrix = rewardMatrix(members, merged, [...totals].map(([n, q]) => ({ name: n, quantity: q })), penaltyMap);
-    const recordRows = snaps.map(snap => {
-      const data = snap.payload || {}, pens = (data.members || []).filter(member => data.penalties?.[member.id]?.on).map(member => member.name);
+    // 기록(날짜)마다 펼치면 그때의 총 보상 · 보상 제외 · 길드원별 분배 상세표를 볼 수 있다.
+    const records = snaps.map(snap => {
+      const data = snap.payload || {}, members = data.members || [], dist = rewardDistributions(data), pens = data.penalties || {};
+      const excluded = members.filter(member => pens[member.id]?.on);
       const rewardText = (data.rewards || []).filter(r => String(r.name || "").trim()).map(r => `${escapeHtml(r.name)} ${fmt(number(r.quantity))}`).join(" · ");
-      return `<tr><td>${escapeHtml(snap.date)}</td><td>${escapeHtml(data.note || "-")}</td><td>${rewardText || "-"}</td><td>${pens.length ? `<span class="pen-badge">${escapeHtml(pens.join(", "))}</span>` : "-"}</td></tr>`;
+      const key = `rec:${snap.id}`;
+      return `<details class="reward-record" data-group="${escapeHtml(key)}" ${rewardGroupOpen[key] ? "open" : ""}><summary><strong>${escapeHtml(snap.date)}</strong>${data.note ? `<span class="chip">${escapeHtml(data.note)}</span>` : ""}<span class="muted">${rewardText || "총 보상 기록 없음"}</span>${excluded.length ? `<span class="pen-badge">보상 제외 ${excluded.length}명</span>` : ""}</summary>
+        <div class="reward-group-body"><h4>그때의 총 보상</h4>${rewardText ? `<p>${rewardText}</p>` : `<div class="empty-state">총 보상 기록이 없습니다.</div>`}
+        ${excluded.length ? `<h4>보상 제외</h4><p>${excluded.map(member => `${escapeHtml(member.name)}${pens[member.id].note ? ` (${escapeHtml(pens[member.id].note)})` : ""}`).join(", ")}</p>` : ""}
+        <h4>길드원별 분배 상세</h4>${rewardMatrixHtml(rewardMatrix(members, dist, data.rewards || [], pens))}
+        <div class="plan-actions"><button class="button button-secondary button-small" data-action="open-history" data-kind="rewards" data-id="${snap.id}">열어서 수정·복사</button><button class="button button-secondary button-small" data-action="rename-history" data-kind="rewards" data-id="${snap.id}">제목 수정</button><button class="button button-danger button-small" data-action="delete-history" data-id="${snap.id}" aria-label="${escapeHtml(snap.title)} 기록 삭제">삭제</button></div></div></details>`;
     }).join("");
-    const summary = [...totals].map(([n, q]) => `${escapeHtml(n)} ${fmt(q)}`).join(" · ");
-    return `<details class="reward-group" data-group="${escapeHtml(name)}" ${rewardGroupOpen[name] ? "open" : ""}><summary><strong>${escapeHtml(name)}</strong><span class="chip">${snaps.length}회</span><span class="muted">${summary || "총 보상 기록 없음"}</span></summary>
-      <div class="reward-group-body"><h4>다음 회차 보상 예정자</h4>${rewardPlanHtml(name)}<h4>누적 분배표 (${snaps.length}회 합산)</h4>${rewardMatrixHtml(matrix)}<h4>${escapeHtml(name)} 회차별 보상 · 보상 제외</h4><div class="table-wrap"><table class="record-table"><thead><tr><th>날짜</th><th>결과/비고</th><th>그때의 총 보상</th><th>보상 제외</th></tr></thead><tbody>${recordRows}</tbody></table></div><h4>기록 열기 · 삭제</h4>${snapshotHistory("rewards", snaps)}</div></details>`;
+    return `<details class="reward-group" data-group="${escapeHtml(name)}" ${rewardGroupOpen[name] ? "open" : ""}><summary><strong>${escapeHtml(name)}</strong><span class="chip">${snaps.length}회</span><span class="muted">최근 ${escapeHtml(snaps[0].date)}</span></summary>
+      <div class="reward-group-body"><h4>다음 회차 보상 예정자</h4>${rewardPlanHtml(name)}<h4>${escapeHtml(name)} 기록 (날짜를 눌러 상세표 보기)</h4>${records}</div></details>`;
   }).join("");
 }
 
 // 다음 회차 보상 예정자: 이벤트(이름)별로 따로 등록하고, 기록과 별개로 서버에 바로 저장한다.
 const rewardGroupOpen = {};
-pageContent.addEventListener("toggle", event => { const el = event.target; if (el.matches?.("details.reward-group")) rewardGroupOpen[el.dataset.group] = el.open; }, true);
+pageContent.addEventListener("toggle", event => { const el = event.target; if (el.matches?.("details[data-group]")) rewardGroupOpen[el.dataset.group] = el.open; }, true);
 let planSaveTimer = null;
 function saveRewardPlans() {
   clearTimeout(planSaveTimer);

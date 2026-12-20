@@ -243,3 +243,6 @@ td input { width: 100%; height: 32px; font-size: 12px; }
 .reward-line.next-line { grid-template-columns: minmax(130px, 1fr) minmax(130px, 1.4fr) 34px; }
 
 .plan-actions { display: flex; gap: 8px; margin-top: 10px; }
+
+.reward-record { border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; background: #fafcfa; }
+.reward-record > summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; cursor: pointer; padding: 9px 12px; }
