@@ -284,3 +284,6 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .cur-total { margin-left: 4px; color: var(--green-dark); }
 
 .reward-matrix .rm-sub { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+
+.event-memo { width: 100%; box-sizing: border-box; min-height: 74px; resize: vertical; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.memo-peek { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

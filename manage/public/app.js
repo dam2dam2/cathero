@@ -39,7 +39,7 @@ const state = {
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
   historySelection: {}, drafts: { attendance: {}, kills: {} },
-  draftUpdatedAt: "", rewardDraft: null, rewardPlans: {}, lotteryDraft: null, rivalDraft: null, toastTimer: null, rivalFolded: loadRivalFolded(), rivalOcr: { boss: 1, guild: "", log: [], busy: false }
+  draftUpdatedAt: "", rewardDraft: null, rewardPlans: {}, rewardMemos: {}, lotteryDraft: null, rivalDraft: null, toastTimer: null, rivalFolded: loadRivalFolded(), rivalOcr: { boss: 1, guild: "", log: [], busy: false }
 };
 
 const KST = "Asia/Seoul";
@@ -214,7 +214,7 @@ async function initialize() {
     }
     await Promise.all(snapshotKinds.map(loadSnapshots));
     await Promise.all(["strategy", ...draftKinds].map(kind => loadDraftFor(kind)));
-    try { state.rewardPlans = (await api("/api/manager/drafts?kind=rewardPlans"))?.payload?.plans || {}; } catch { state.rewardPlans = {}; }
+    try { const saved = (await api("/api/manager/drafts?kind=rewardPlans"))?.payload; state.rewardPlans = saved?.plans || {}; state.rewardMemos = saved?.memos || {}; } catch { state.rewardPlans = {}; state.rewardMemos = {}; }
     document.querySelector("#connection-status").textContent = "D1 연결됨";
     applyRoute();
   } catch (error) {
@@ -1384,8 +1384,8 @@ function rewardHistoryHtml() {
         <h4>길드원별 분배 상세</h4>${rewardMatrixHtml(rewardMatrix(members, dist, data.rewards || [], pens, data.memberNotes || {}))}
         <div class="plan-actions"><button class="button button-secondary button-small" data-action="open-history" data-kind="rewards" data-id="${snap.id}">열어서 수정·복사</button><button class="button button-secondary button-small" data-action="rename-history" data-kind="rewards" data-id="${snap.id}">제목 수정</button><button class="button button-danger button-small" data-action="delete-history" data-id="${snap.id}" aria-label="${escapeHtml(snap.title)} 기록 삭제">삭제</button></div></div></details>`;
     }).join("");
-    return `<details class="reward-group" data-group="${escapeHtml(name)}" ${rewardGroupOpen[name] ? "open" : ""}><summary><strong>${escapeHtml(name)}</strong><span class="chip">${snaps.length}회</span><span class="muted">최근 ${escapeHtml(snaps[0].date)}</span></summary>
-      <div class="reward-group-body"><h4>다음 회차 보상 예정자</h4>${rewardPlanHtml(name)}<h4>${escapeHtml(name)} 기록 (날짜를 눌러 상세표 보기)</h4>${records}</div></details>`;
+    return `<details class="reward-group" data-group="${escapeHtml(name)}" ${rewardGroupOpen[name] ? "open" : ""}><summary><strong>${escapeHtml(name)}</strong><span class="chip">${snaps.length}회</span><span class="muted">최근 ${escapeHtml(snaps[0].date)}</span>${state.rewardMemos[name] ? `<span class="muted memo-peek">📝 ${escapeHtml(String(state.rewardMemos[name]).split("\n")[0].slice(0, 40))}</span>` : ""}</summary>
+      <div class="reward-group-body"><h4>이벤트 메모</h4>${rewardMemoHtml(name)}<h4>다음 회차 보상 예정자</h4>${rewardPlanHtml(name)}<h4>${escapeHtml(name)} 기록 (날짜를 눌러 상세표 보기)</h4>${records}</div></details>`;
   }).join("");
 }
 
@@ -1396,9 +1396,14 @@ let planSaveTimer = null;
 function saveRewardPlans() {
   clearTimeout(planSaveTimer);
   planSaveTimer = setTimeout(() => {
-    api("/api/manager/drafts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "rewardPlans", payload: { plans: state.rewardPlans } }) })
+    api("/api/manager/drafts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "rewardPlans", payload: { plans: state.rewardPlans, memos: state.rewardMemos } }) })
       .catch(() => showToast("예정자 저장에 실패했습니다. 다시 시도해 주세요."));
   }, 500);
+}
+// 이벤트별 메모: 이벤트(이름)마다 자유롭게 적는 메모. 예정자와 같은 공용 저장소에 바로 저장된다.
+function rewardMemoHtml(event) {
+  if (!event) return `<div class="empty-state">이벤트명을 입력하면 이 이벤트의 메모를 적을 수 있습니다.</div>`;
+  return `<textarea class="event-memo" rows="3" data-memo-event="${escapeHtml(event)}" placeholder="이 이벤트에 대한 메모 (규칙, 주의사항 등)">${escapeHtml(state.rewardMemos[event] || "")}</textarea>`;
 }
 const rewardPlanOf = event => (state.rewardPlans[event] || []);
 function rewardPlanHtml(event) {
@@ -1544,6 +1549,7 @@ function renderRewards() {
       return `<tr class="${pen.on ? "pen-row" : ""}"><td class="name-cell">${selected ? escapeHtml(member.name) : `<input type="text" data-rmember-name="${escapeHtml(member.id)}" value="${escapeHtml(member.name)}" placeholder="닉네임" aria-label="닉네임">`}</td>${currency.conditions.length ? `<td class="cur-assign">${currency.conditions.map(cond => `<label class="cur-chip"><input type="checkbox" data-cur-assign="${escapeHtml(member.id)}" data-cur-cid="${escapeHtml(cond.id)}" ${(currency.assign?.[member.id] || []).includes(cond.id) ? "checked" : ""} ${dis}> <span data-cur-chipname="${escapeHtml(cond.id)}">${escapeHtml(cond.name || "조건")}</span></label>`).join("")}<span class="cur-total">= <strong data-cur-total="${escapeHtml(member.id)}">${curCalc.per[member.id] ? fmt(curCalc.per[member.id]) : "-"}</strong></span></td>` : ""}<td><div class="dist-lines" data-dist-lines="${escapeHtml(member.id)}">${lines.map((line, li) => lineHtml(member, line, li)).join("") || `<span class="muted">-</span>`}</div></td><td><label class="pen-label"><input type="checkbox" data-pen-member="${escapeHtml(member.id)}" ${pen.on ? "checked" : ""} ${dis}> 보상 제외</label><input type="text" class="pen-note" data-pen-note="${escapeHtml(member.id)}" value="${escapeHtml(pen.note || "")}" placeholder="사유" ${dis}></td><td><input type="text" class="member-note-input" data-member-note="${escapeHtml(member.id)}" value="${escapeHtml(memberNotes[member.id] || "")}" placeholder="비고" aria-label="${escapeHtml(member.name)} 비고" ${dis}></td>${selected ? "" : `<td><button class="button button-secondary button-small" data-action="add-dist" data-member="${escapeHtml(member.id)}">＋ 항목</button><button class="button button-danger button-small" data-action="remove-reward-member" data-member="${escapeHtml(member.id)}" aria-label="${escapeHtml(member.name)} 제외" title="이 이벤트 당시 없던 길드원이면 제외">×</button></td>`}</tr>`;
     }).join("")}</tbody></table></div></section>
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>분배표 (한눈에 보기)</h2><span class="muted">받은 길드원만 · 길드원 × 보상</span></div><div id="reward-matrix">${rewardMatrixHtml(rewardMatrix(members, distributions, rewards, penalties, memberNotes))}</div></section>
+    <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>이벤트 메모${eventName ? ` · ${escapeHtml(eventName)}` : ""}</h2><span class="muted">이벤트마다 따로 저장됩니다</span></div><div class="panel-body">${rewardMemoHtml(eventName)}</div></section>
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h2>다음 회차 보상 예정자${eventName ? ` · ${escapeHtml(eventName)}` : ""}</h2>${planCount ? `<span class="chip">${planCount}명</span>` : ""}${!selected && planCount ? `<button class="button button-secondary button-small" data-action="apply-plan" data-event="${escapeHtml(eventName)}">이번 분배에 반영</button>` : ""}<span class="muted">이벤트마다 따로 저장됩니다</span></div><div class="panel-body" data-plan-wrap>${rewardPlanHtml(eventName)}</div></section>
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h3>이벤트별 이전 기록</h3><span class="muted">같은 이벤트 이름끼리 모아 누적해서 봅니다</span></div><div class="panel-body">${rewardHistoryHtml()}</div></section>`;
 }
@@ -2091,6 +2097,11 @@ document.addEventListener("input", event => {
       const tr = target.closest("tr");
       if (tr) { tr.className = tr.className.replace(/\s*grp-\d/g, ""); if (row.group) tr.classList.add(`grp-${ATT_GROUPS.indexOf(row.group) + 1}`); }
     }
+  }
+  if (target.dataset.memoEvent !== undefined) {
+    const event = target.dataset.memoEvent;
+    if (target.value.trim()) state.rewardMemos[event] = target.value; else delete state.rewardMemos[event];
+    saveRewardPlans();
   }
   if (target.dataset.curItem !== undefined) { state.rewardDraft.currency.item = target.value; refreshRewardLive(true); }
   if (target.dataset.curCond !== undefined) {
