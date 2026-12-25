@@ -693,6 +693,7 @@ const KILL_SECONDS = [1200, 1220, 1260, 1320];
 const killRowSeconds = row => (KILL_SECONDS.includes(number(row.seconds)) ? number(row.seconds) : 1200);
 // 총점수 = (100 + 프로필 격추 + 지역평균 + 6) × 1.09 × 10 × 초 (격전지 전략 계산기와 같은 식)
 const killRegionAvg = row => KILL_CATS.reduce((sum, [key]) => sum + number(row.p[key]), 0) / KILL_CATS.length;
+const killNetScore = row => Math.round((100 + number(row.p.profile) + 6) * 1.09 * 10 * killRowSeconds(row));
 const killTotalScore = row => Math.round((100 + number(row.p.profile) + killRegionAvg(row) + 6) * 1.09 * 10 * killRowSeconds(row));
 const killSecondsSelect = (row, index, dis) => `<select class="pick-select" data-kill-seconds="${index}" aria-label="총 시간" ${dis}>${KILL_SECONDS.map(sec => `<option value="${sec}" ${sec === killRowSeconds(row) ? "selected" : ""}>${sec}</option>`).join("")}</select>`;
 
@@ -773,7 +774,7 @@ function renderKills() {
   const ranks = killRanks(rows, server);
   const prevData = killsPreviousData(selected);
   killsPrevCache = prevData;
-  const killSort = (col, row) => { const c = killCalc(row, server), m = killPrevCompare(row, server, prevData); return { sub: c.sub, base: c.base, dSub: m.dSub, dBase: m.dBase, seconds: killRowSeconds(row), total: killTotalScore(row) }[col]; };
+  const killSort = (col, row) => { const c = killCalc(row, server), m = killPrevCompare(row, server, prevData); return { sub: c.sub, base: c.base, dSub: m.dSub, dBase: m.dBase, seconds: killRowSeconds(row), total: killTotalScore(row), net: killNetScore(row) }[col]; };
   const killView = tvEntries("kills", rows, row => row.name, true, killSort);
   const strikeView = tvEntries("strike", rows.map((row, index) => ({ row, index, strike: killCalc(row, server).strike })).sort((a, b) => b.strike - a.strike), x => x.row.name);
   const killInput = (value, attrs) => `<input type="number" step="any" value="${escapeHtml(value)}" ${attrs} ${dis}>`;
@@ -783,7 +784,7 @@ function renderKills() {
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2>서버 격추 (전 길드원 공통)</h2></div><div class="panel-body"><div class="server-kill-grid"><label class="field-label">서버${killInput(server, 'data-kill-server="1"')}</label></div></div></section>
     <section class="panel"><div class="panel-header"><h2>격추 기록 · ${escapeHtml(date)}</h2><span class="chip">${rows.length}명</span><span class="tv-box" data-tv-panel="kills"></span>${selected ? "" : `<button class="button button-secondary button-small" data-action="add-kill-member">＋ 길드원 추가</button>`}</div>
     <div class="table-wrap"><table class="record-table kills-table rank-table" data-tv="kills"><thead>
-      <tr><th data-fixed="1">순위</th><th data-fixed="1">닉네임</th><th>프로필</th><th>서버</th>${tvSortTh("kills", "sub", "소계")}<th>해적</th><th>고양이</th><th>늑대</th><th>음식</th><th>지역평균</th>${tvSortTh("kills", "base", "균격기준")}${tvSortTh("kills", "seconds", "시간")}${tvSortTh("kills", "total", "총점수")}<th>이전 소계</th>${tvSortTh("kills", "dSub", "소계 증감")}<th>이전 지역평균</th><th>지역평균 증감</th><th>이전 균격기준</th>${tvSortTh("kills", "dBase", "균격기준 증감")}${selected ? "" : `<th data-fixed="1">제외</th>`}<th data-fixed="1">순서</th></tr>
+      <tr><th data-fixed="1">순위</th><th data-fixed="1">닉네임</th><th>프로필</th><th>서버</th>${tvSortTh("kills", "sub", "소계")}<th>해적</th><th>고양이</th><th>늑대</th><th>음식</th><th>지역평균</th>${tvSortTh("kills", "base", "균격기준")}${tvSortTh("kills", "seconds", "시간")}${tvSortTh("kills", "total", "균격 총점수")}${tvSortTh("kills", "net", "총점수")}<th>이전 소계</th>${tvSortTh("kills", "dSub", "소계 증감")}<th>이전 지역평균</th><th>지역평균 증감</th><th>이전 균격기준</th>${tvSortTh("kills", "dBase", "균격기준 증감")}${selected ? "" : `<th data-fixed="1">제외</th>`}<th data-fixed="1">순서</th></tr>
     </thead><tbody>${killView.rows.map(({ item: row, index, key, hidden }) => {
       const calc = killCalc(row, server);
       const cmp = killPrevCompare(row, server, prevData);
@@ -796,7 +797,7 @@ function renderKills() {
         ${KILL_CATS.map(([key]) => `<td>${killInput(row.p[key], `data-kill-row="${index}" data-kill-prop="${key}"`)}</td>`).join("")}
         <td data-ko="region" data-i="${index}">${fmt(calc.region)}</td>
         <td class="score-cell" data-ko="base" data-i="${index}"><strong>${fmt(calc.base)}</strong></td>
-        <td>${killSecondsSelect(row, index, dis)}</td><td class="score-cell" data-ko="total" data-i="${index}">${fmt(killTotalScore(row))}</td>
+        <td>${killSecondsSelect(row, index, dis)}</td><td class="score-cell" data-ko="total" data-i="${index}">${fmt(killTotalScore(row))}</td><td class="score-cell" data-ko="net" data-i="${index}">${fmt(killNetScore(row))}</td>
         <td class="muted" data-ko="prevSub" data-i="${index}">${fmt(cmp.prevSub)}</td><td data-ko="dSub" data-i="${index}">${deltaHtml(cmp.dSub)}</td>
         <td class="muted" data-ko="prevRegion" data-i="${index}">${fmt(cmp.prevRegion)}</td><td data-ko="dRegion" data-i="${index}">${deltaHtml(cmp.dRegion)}</td>
         <td class="muted" data-ko="prevBase" data-i="${index}">${fmt(cmp.prevBase)}</td><td data-ko="dBase" data-i="${index}">${deltaHtml(cmp.dBase)}</td>${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-kill-member" data-index="${index}" aria-label="${escapeHtml(row.name)} 제외">×</button></td>`}<td>${tvControls("kills", { key, hidden })}</td></tr>`;
@@ -825,6 +826,7 @@ function updateKillsOutputs() {
     set("prevRegion", index, fmt(cmp.prevRegion)); set("dRegion", index, deltaHtml(cmp.dRegion));
     set("prevBase", index, fmt(cmp.prevBase)); set("dBase", index, deltaHtml(cmp.dBase));
     set("total", index, fmt(killTotalScore(row)));
+    set("net", index, fmt(killNetScore(row)));
     set("strike", index, fmt(calc.strike));
     tiers.forEach((tier, ti) => set(`tier${ti}`, index, markHtml(calc.strike, tier.need)));
   });
