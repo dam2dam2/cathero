@@ -287,8 +287,28 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 
 .event-memo { width: 100%; box-sizing: border-box; min-height: 74px; resize: vertical; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
 .memo-peek { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.center-check { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: #8a5210; background: #fdf0dc; border: 1px solid #b8741a; border-radius: 6px; padding: 4px 9px; cursor: pointer; }
 .center-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .center-choice { border: 1px solid #c9d2dc; background: #fff; border-radius: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer; }
 .center-choice.active { border-color: #b8741a; background: #fdf0dc; color: #8a5210; font-weight: 700; }
 .center-badge { display: inline-block; font-size: 10px; padding: 1px 5px; border-radius: 8px; background: #fdf0dc; color: #8a5210; }
+
+.center-check { display: inline-flex; align-items: center; gap: 9px; padding: 5px 14px 5px 8px; border: 1px solid #d5dbd6; border-radius: 999px; background: #fff; cursor: pointer; font-size: 13px; font-weight: 700; color: var(--muted); transition: background .15s, border-color .15s, color .15s; user-select: none; }
+.center-check input { position: absolute; opacity: 0; width: 0; height: 0; }
+.center-track { position: relative; width: 34px; height: 20px; border-radius: 999px; background: #c9d0ca; flex: none; transition: background .15s; }
+.center-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+.center-check:has(input:checked) { border-color: #d98a2b; background: #fff4e2; color: #8a5210; }
+.center-check:has(input:checked) .center-track { background: #e8962e; }
+.center-check:has(input:checked) .center-track::after { transform: translateX(14px); }
+.center-check:has(input:focus-visible) { outline: 2px solid #e8962e; outline-offset: 2px; }
+.center-check:has(input:disabled) { opacity: .55; cursor: default; }
+
+/* 이벤트 보상 분배표: 숫자를 크게, 간격은 촘촘하게 */
+.reward-matrix { font-size: 16px; }
+.reward-matrix th, .reward-matrix td { padding: 4px 7px; line-height: 1.25; }
+.reward-matrix thead th { font-size: 15px; }
+.reward-matrix .rm-name { font-size: 16px; }
+.reward-matrix .rm-num { min-width: 0; font-size: 19px; font-weight: 700; }
+.reward-matrix .rm-text { min-width: 0; font-size: 14px; }
+.reward-matrix .rm-sub { font-size: 12px; }
+.reward-matrix tfoot th, .reward-matrix tfoot td { font-size: 18px; }
+.reward-matrix tfoot .rm-num strong { font-size: 19px; }
