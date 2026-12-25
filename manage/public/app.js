@@ -34,7 +34,7 @@ function loadStrategySort() {
   } catch { return { key: "remain", dir: "desc" }; }
 }
 const state = {
-  page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyView: null, strategySort: loadStrategySort(),
+  page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyCenter: [], strategyView: null, strategySort: loadStrategySort(),
   basicInfoOpen: false,
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
@@ -153,7 +153,7 @@ async function saveDraftNow() {
   if (page === "strategy") {
     if (state.strategyView) return showToast("이전 기록 열람 중에는 임시저장할 수 없습니다.");
     await api("/api/manager/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ members: state.members }) });
-    await putDraft("strategy", { boss: state.strategyBoss, times: state.strategyTimes });
+    await putDraft("strategy", { boss: state.strategyBoss, times: state.strategyTimes, center: state.strategyCenter });
   } else {
     const draft = getDraft(page);
     if (!draft || state.historySelection[page]) return showToast("이전 기록 열람 중에는 임시저장할 수 없습니다.");
@@ -174,6 +174,7 @@ async function loadDraftFor(kind) {
   if (kind === "strategy") {
     state.strategyTimes = draft.payload.times || {};
     state.strategyBoss = draft.payload.boss || 1;
+    state.strategyCenter = Array.isArray(draft.payload.center) ? draft.payload.center.map(String) : [];
   } else { setDraft(kind, draft.payload); sync.saved[kind] = JSON.stringify(draft.payload); }
   return true;
 }
@@ -275,14 +276,17 @@ function totalSecondsSelect(member, disabled) {
   return `<select class="pick-select" data-member="${escapeHtml(member.id)}" data-prop="totalSeconds" aria-label="${escapeHtml(member.name)} 총 시간" ${disabled ? "disabled" : ""}>${options.map(sec => `<option value="${sec}" ${sec === current ? "selected" : ""}>${sec}</option>`).join("")}</select>`;
 }
 
-function scoreMember(member, times, boss) {
+// 중앙 보스로 지정한 보스는 지역 격추를 뺀 격추점((100 + 프로필 + 6) × 1.09 × 10)으로 점수를 계산한다.
+const strategyCenterList = () => (state.strategyView?.payload?.center || state.strategyCenter || []).map(String);
+const bossFactor = (member, boss, center) => (100 + number(member.profileKills) + (center.includes(String(boss)) ? 0 : number(member.regionKills)) + 6) * 1.09 * 10;
+function scoreMember(member, times, boss, center = strategyCenterList()) {
   const total = number(member.totalMin) * 60 + number(member.totalSec);
   const memberTimes = times[member.id] || {};
   const used = Object.values(memberTimes).reduce((sum, item) => sum + number(item.min) * 60 + number(item.sec), 0);
   const current = memberTimes[boss] || {};
   const currentSeconds = number(current.min) * 60 + number(current.sec);
   const factor = (100 + number(member.profileKills) + number(member.regionKills) + 6) * 1.09 * 10;
-  return { total, used, remain: Math.max(0, total - used), currentSeconds, currentScore: Math.round(factor * currentSeconds), totalScore: Math.round(factor * total), remainScore: Math.round(factor * Math.max(0, total - used)) };
+  return { total, used, remain: Math.max(0, total - used), currentSeconds, currentScore: Math.round(bossFactor(member, boss, center) * currentSeconds), totalScore: Math.round(factor * total), remainScore: Math.round(factor * Math.max(0, total - used)) };
 }
 
 async function copyText(text) {
@@ -345,9 +349,10 @@ function renderStrategySummary(snapshot) {
     return { boss, seconds, standby, mob: boss === "mob" };
   }).filter(item => item.seconds >= 1 || item.standby);
 
+  const center = (snapshot.payload?.center || []).map(String);
   const rows = members.map(member => {
-    const factor = (100 + number(member.profileKills) + number(member.regionKills) + 6) * 1.09 * 10;
     const bossValues = bossTotals.map(({ boss }) => {
+      const factor = bossFactor(member, boss, center);
       const time = times[member.id]?.[boss] || {};
       const seconds = number(time.min) * 60 + number(time.sec);
       return { seconds, score: Math.round(factor * seconds), standby: Boolean(time.standby) && seconds < 1, mob: boss === "mob" };
@@ -370,7 +375,7 @@ function renderStrategySummary(snapshot) {
     <section class="panel">
       <div class="panel-header"><h2>${escapeHtml(snapshot.title || snapshot.date)} 보스별 전략 요약</h2><span class="chip">읽기 전용</span></div>
       ${bossTotals.length ? `<div class="table-wrap"><table class="strategy-summary-table"><thead>
-        <tr><th rowspan="2">닉네임</th>${bossTotals.map(item => `<th colspan="2" class="${item.mob ? "mob-col" : ""}">${bossLabel(item.boss)}</th>`).join("")}<th rowspan="2">총 사용시간</th><th rowspan="2">총 점수</th></tr>
+        <tr><th rowspan="2">닉네임</th>${bossTotals.map(item => `<th colspan="2" class="${item.mob ? "mob-col" : ""}">${bossLabel(item.boss)}${center.includes(String(item.boss)) ? ' <span class="center-badge">중앙</span>' : ""}</th>`).join("")}<th rowspan="2">총 사용시간</th><th rowspan="2">총 점수</th></tr>
         <tr>${bossTotals.map(item => `<th class="${item.mob ? "mob-col" : ""}">시간</th><th class="${item.mob ? "mob-col" : ""}">점수</th>`).join("")}</tr>
       </thead><tbody>
         ${rows.map(row => `<tr><td class="name-cell">${escapeHtml(row.member.name)}</td>${row.bossValues.map(item => item.standby ? `<td class="summary-time"><span class="standby-badge">오더대기</span></td><td class="score-cell">-</td>` : `<td class="summary-time ${item.mob ? "mob-col" : ""}">${formatTime(item.seconds)}</td><td class="score-cell ${item.mob ? "mob-col" : ""}">${formatNumber(item.score)}</td>`).join("")}<td class="summary-time">${formatTime(row.bossValues.reduce((sum, item) => sum + item.seconds, 0))}</td><td class="score-cell">${formatNumber(row.bossValues.reduce((sum, item) => sum + item.score, 0))}</td></tr>`).join("")}
@@ -404,7 +409,8 @@ function renderStrategy() {
   const times = strategyTimesForView();
   const boss = state.strategyView?.payload?.boss || state.strategyBoss;
   const date = state.strategyView?.date || dateToday();
-  const metrics = members.map(member => scoreMember(member, times, boss));
+  const centerList = strategyCenterList();
+  const metrics = members.map(member => scoreMember(member, times, boss, centerList));
   const totalRemainTime = metrics.reduce((sum, item) => sum + item.remain, 0);
   const totalTime = metrics.reduce((sum, item) => sum + item.total, 0);
   const totalRemainScore = metrics.reduce((sum, item) => sum + item.remainScore, 0);
@@ -416,6 +422,7 @@ function renderStrategy() {
       <div class="toolbar-left">
         <label class="field-label">기록 날짜<input id="strategy-date" class="date-input" type="date" value="${escapeHtml(date)}" ${viewing ? "disabled" : ""}></label>
         <div class="boss-switch" role="group" aria-label="현재 보스">${Array.from({ length: 10 }, (_, index) => `<button class="boss-choice ${boss === index + 1 ? "active" : ""}" data-action="select-boss" data-boss="${index + 1}" type="button" ${viewing ? "disabled" : ""}>B${index + 1}</button>`).join("")}<button class="boss-choice boss-choice-mob ${boss === "mob" ? "active" : ""}" data-action="select-boss" data-boss="mob" type="button" ${viewing ? "disabled" : ""}>일몹</button></div>
+        <div class="center-switch" role="group" aria-label="중앙 보스 지정"><span class="muted">중앙 보스(지역격추 제외)</span>${[...Array.from({ length: 10 }, (_, index) => index + 1), "mob"].map(b => `<button class="center-choice ${centerList.includes(String(b)) ? "active" : ""}" data-action="toggle-center" data-boss="${b}" type="button" ${viewing ? "disabled" : ""}>${bossLabel(b)}</button>`).join("")}</div>
       </div>
       <div class="toolbar-right">
         ${viewing ? `<button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button><button class="button button-primary" data-action="copy-history" data-kind="strategy">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-member">＋ 참가자 추가</button><span class="import-time">${state.lastImportAt ? `마지막 불러옴 ${formatKst(state.lastImportAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "불러온 시각 없음"}</span><button class="button button-secondary" data-action="import-kills">↻ 격추 불러오기</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-strategy">전략 기록 저장</button><button class="button button-secondary" data-action="new-strategy">새 기록 작성</button>`}
@@ -425,7 +432,7 @@ function renderStrategy() {
     <div class="metric-grid">
       <div class="metric"><div class="metric-label">길드 남은 시간 / 총 시간</div><div class="metric-value">${formatTime(totalRemainTime)} <span class="muted">/ ${formatTime(totalTime)}</span></div></div>
       <div class="metric"><div class="metric-label">길드 남은 점수</div><div class="metric-value">${formatNumber(totalRemainScore)} <span class="muted">/ ${formatNumber(totalScoreSum)}</span></div></div>
-      <div class="metric"><div class="metric-label">${bossLabel(boss)} 예상 점수</div><div class="metric-value">${formatNumber(bossScore)}</div></div>
+      <div class="metric"><div class="metric-label">${bossLabel(boss)} 예상 점수${centerList.includes(String(boss)) ? " (중앙·지역격추 제외)" : ""}</div><div class="metric-value">${formatNumber(bossScore)}</div></div>
       <div class="metric"><div class="metric-label">참가자</div><div class="metric-value">${members.length}<span class="muted"> 명</span></div></div>
     </div>
     <details id="participant-basic-info" class="panel participant-settings" ${state.basicInfoOpen ? "open" : ""}>
@@ -1749,6 +1756,11 @@ document.addEventListener("click", async event => {
       localStorage.setItem("cathero-manager-strategy-sort", JSON.stringify(state.strategySort));
       renderStrategy();
     }
+    if (action === "toggle-center") {
+      const key = String(button.dataset.boss);
+      state.strategyCenter = state.strategyCenter.includes(key) ? state.strategyCenter.filter(item => item !== key) : [...state.strategyCenter, key];
+      renderStrategy(); return;
+    }
     if (action === "select-boss") { state.strategyBoss = button.dataset.boss === "mob" ? "mob" : Number(button.dataset.boss); renderStrategy(); }
     if (action === "add-member") {
       state.members.push(normalizeMember({ id: makeId(), name: "새 참가자", totalMin: 20 }, state.members.length));
@@ -1768,7 +1780,7 @@ document.addEventListener("click", async event => {
     if (action === "save-strategy") {
       await saveSettings();
       const date = pageContent.querySelector("#strategy-date").value || dateToday();
-      const payload = { members: state.members, boss: state.strategyBoss, times: state.strategyTimes };
+      const payload = { members: state.members, boss: state.strategyBoss, times: state.strategyTimes, center: state.strategyCenter };
       await saveSnapshot("strategy", date, payload, date);
       showToast("전략표를 날짜 기록으로 저장했습니다. 새로 작성하려면 '새 기록 작성'을 누르세요.");
     }
@@ -1776,7 +1788,8 @@ document.addEventListener("click", async event => {
       if (!window.confirm("입력 중인 보스 시간과 오더대기를 초기화하고 새로 작성합니다. 계속할까요?")) return;
       state.strategyTimes = {};
       state.strategyBoss = 1;
-      try { await putDraft("strategy", { boss: 1, times: {} }); } catch { /* 다음 임시저장 때 덮어쓴다 */ }
+      state.strategyCenter = [];
+      try { await putDraft("strategy", { boss: 1, times: {}, center: [] }); } catch { /* 다음 임시저장 때 덮어쓴다 */ }
       renderStrategy(); showToast("새 전략표를 작성할 수 있습니다.");
     }
     if (action === "back-current") { state.historySelection[button.dataset.kind] = null; render(); }
@@ -1796,6 +1809,7 @@ document.addEventListener("click", async event => {
       if (kind === "strategy") {
         state.strategyTimes = payload.times || {};
         state.strategyBoss = payload.boss || 1;
+        state.strategyCenter = (payload.center || []).map(String);
         state.strategyView = null;
       } else {
         if (kind === "attendance") {
