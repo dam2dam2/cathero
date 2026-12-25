@@ -312,3 +312,14 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .reward-matrix .rm-sub { font-size: 12px; }
 .reward-matrix tfoot th, .reward-matrix tfoot td { font-size: 18px; }
 .reward-matrix tfoot .rm-num strong { font-size: 19px; }
+
+/* 분배표는 가로 스크롤 없이 한 화면에 맞춘다: 칸 폭을 화면에 맞춰 나누고 글자는 칸 수에 따라 줄인다 */
+.rm-wrap { overflow: visible; }
+.reward-matrix { table-layout: auto; --rm-fs: clamp(12px, calc((72vw - 170px) / var(--cols, 6) / 3.4), 19px); }
+.reward-matrix th, .reward-matrix td { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; padding: 4px 4px; }
+.reward-matrix .rm-name { position: static; white-space: normal; min-width: 0; max-width: 150px; text-align: left; }
+.reward-matrix .rm-num { font-size: var(--rm-fs); padding-left: 2px; padding-right: 2px; }
+.reward-matrix thead th { font-size: clamp(12px, calc(var(--rm-fs) - 3px), 15px); }
+.reward-matrix tfoot th, .reward-matrix tfoot td { font-size: clamp(12px, calc(var(--rm-fs) - 1px), 18px); }
+.reward-matrix tfoot .rm-num strong { font-size: var(--rm-fs); }
+.reward-matrix .rm-text { min-width: 0; max-width: 160px; }
