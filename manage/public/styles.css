@@ -355,3 +355,8 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .reward-matrix tbody td + td { border-left: 1px solid #dfe8e2; }
 .reward-matrix tbody td, .reward-matrix tfoot td { padding-left: 5px; padding-right: 5px; }
 .reward-matrix tfoot td + td, .reward-matrix tfoot th + td { border-left: 1px solid #cfe0d5; }
+
+/* 열이 많아지면 머리글 글자 크기·여백도 함께 줄인다 (머리글 이름은 숫자보다 길어 더 빨리 줄임) */
+.reward-matrix { --rm-hfs: clamp(10px, calc((72vw - 150px) / var(--cols, 6) / 4.6), 15px); }
+.reward-matrix thead th, .reward-matrix thead .rm-text { font-size: var(--rm-hfs); padding-left: clamp(2px, calc(var(--rm-hfs) / 2.6), 8px); padding-right: clamp(2px, calc(var(--rm-hfs) / 2.6), 8px); }
+.reward-matrix thead .rm-sub { font-size: calc(var(--rm-hfs) - 2px); }
