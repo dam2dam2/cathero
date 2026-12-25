@@ -287,6 +287,7 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 
 .event-memo { width: 100%; box-sizing: border-box; min-height: 74px; resize: vertical; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
 .memo-peek { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.center-check { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: #8a5210; background: #fdf0dc; border: 1px solid #b8741a; border-radius: 6px; padding: 4px 9px; cursor: pointer; }
 .center-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .center-choice { border: 1px solid #c9d2dc; background: #fff; border-radius: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer; }
 .center-choice.active { border-color: #b8741a; background: #fdf0dc; color: #8a5210; font-weight: 700; }
