@@ -1155,8 +1155,38 @@ function cropVariant(bitmap, scale, box, zoom, mode) {
 }
 
 // 순위 카드의 위·아래 테두리(어두운 선)를 찾아 줄 위치를 자동으로 잡는다. (1080 기준 좌표 반환)
-function detectRivalRows(bitmap, scale) {
-  const y0 = Math.round(1090 * scale), y1 = Math.min(bitmap.height, Math.round(2100 * scale));
+// 내 순위 카드(밝은 베이지 카드)가 보이면 그 위치를 기준으로 줄 검색 시작점과 길드명 위치를 잡는다.
+// 화면이 잘려 있거나 크기가 다른 캡처(예: 834×984 창 캡처)도 같은 비율의 레이아웃이라 세로 위치만 달라진다. (1080 기준 좌표 반환)
+function detectOwnCard(bitmap, scale) {
+  const x0 = Math.round(100 * scale), w = Math.max(1, Math.round(50 * scale));
+  if (x0 + w > bitmap.width) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = bitmap.height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(bitmap, x0, 0, w, bitmap.height, 0, 0, w, bitmap.height);
+  const data = ctx.getImageData(0, 0, w, bitmap.height).data;
+  const flags = [];
+  for (let y = 0; y < bitmap.height; y++) {
+    let r = 0, g = 0, b = 0;
+    for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; r += data[i]; g += data[i + 1]; b += data[i + 2]; }
+    r /= w; g /= w; b /= w;
+    flags.push(r > 205 && g > 170 && b > 100 && b < r - 25);
+  }
+  // 번호 글자로 끊긴 틈(최대 80px)은 이어 붙여 가장 먼저 나오는 충분히 큰 덩어리를 내 순위 카드로 본다
+  const gap = Math.round(80 * scale), minLen = Math.round(90 * scale);
+  let start = null, last = null;
+  for (let y = 0; y <= flags.length; y++) {
+    if (y < flags.length && flags[y]) { if (start === null) start = y; last = y; continue; }
+    if (start !== null && (y === flags.length || y - last > gap)) {
+      if (last - start >= minLen) return { top: start / scale, bottom: last / scale };
+      start = null;
+    }
+  }
+  return null;
+}
+
+function detectRivalRows(bitmap, scale, ownCard = null) {
+  const y0 = ownCard ? Math.round((ownCard.bottom + 4) * scale) : Math.round(1090 * scale), y1 = ownCard ? bitmap.height : Math.min(bitmap.height, Math.round(2100 * scale));
   const x0 = Math.round(96 * scale), w = Math.max(1, Math.round(28 * scale));
   if (y1 - y0 < 50 || x0 + w > bitmap.width) return [];
   const canvas = document.createElement("canvas");
@@ -1223,9 +1253,11 @@ async function runRivalOcr() {
       const bitmap = await createImageBitmap(file);
       const scale = bitmap.width / 1080;
       // 길드 결정: 직접 선택한 길드가 있으면 그대로 사용
+      const ownCard = detectOwnCard(bitmap, scale);
+      const shift = ownCard ? ownCard.top - 968 : 0; // 기본 레이아웃(내 순위 카드 상단 968)에서 세로로 얼마나 이동했는지
       let guildIndex = ocr.guild === "" || draft.guilds[Number(ocr.guild)] === undefined ? -1 : Number(ocr.guild);
       if (guildIndex < 0) {
-        const guildText = (await mixedWorker.recognize(cropCanvas(bitmap, scale, L.guild, 3))).data.text.trim();
+        const guildText = (await mixedWorker.recognize(cropCanvas(bitmap, scale, [L.guild[0], L.guild[1] + shift, L.guild[2], L.guild[3] + shift], 3))).data.text.trim();
         const ranked = draft.guilds.map((guild, gi) => ({ gi, score: guildSimilarity(guildText, guild.name) })).sort((a, b) => b.score - a.score);
         if (ranked[0].score >= 0.5) guildIndex = ranked[0].gi;
         else if (draft.guilds.length === 1) guildIndex = 0;
@@ -1234,8 +1266,8 @@ async function runRivalOcr() {
       const guild = draft.guilds[guildIndex];
       const gname = guild.name || `길드 ${guildIndex + 1}`;
       // 줄 위치 자동 감지 (실패하면 기본 레이아웃 사용)
-      let tops = detectRivalRows(bitmap, scale);
-      if (!tops.length) tops = Array.from({ length: L.rows }, (_, row) => L.firstTop + 4 + L.pitch * row);
+      let tops = detectRivalRows(bitmap, scale, ownCard);
+      if (!tops.length) tops = Array.from({ length: L.rows }, (_, row) => L.firstTop + 4 + shift + L.pitch * row);
       // 1) 줄마다 점수·닉네임 후보 읽기
       const rows = [];
       for (const [rowIndex, top] of tops.entries()) {
