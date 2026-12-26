@@ -856,8 +856,8 @@ const rivalGuildTotal = guild => RIVAL_BOSSES.reduce((sum, boss) => sum + rivalG
 
 // 은격: 길드마다 같은 B1이라도 다른 보스를 친다. 보스 지역·레벨을 길드별(guild.bossRegions / guild.bossLevels)로 따로 기록한다.
 // 보스 이름은 입력받지 않고 지역과 레벨만 기록한다.
-// 예전 기록에 입력돼 있던 보스 이름(name)은 지우지 않고 그대로 앞에 보여준다(새로 입력받지는 않는다).
-const rivalBossInfo = (region, level, name) => [name, region, number(level) > 0 ? `Lv.${number(level)}` : ""].filter(Boolean).join(" ");
+// 예전 기록에 입력돼 있던 보스 이름(name)이 있으면 지역·레벨 대신 이름만 보여준다(새로 입력받지는 않는다).
+const rivalBossInfo = (region, level, name) => String(name || "").trim() || [region, number(level) > 0 ? `Lv.${number(level)}` : ""].filter(Boolean).join(" ");
 const rivalRegionSelect = (attr, value, label) => `<select class="boss-region-select" ${attr} aria-label="${escapeHtml(label)} 지역"><option value="">지역</option>${RIVAL_REGIONS.map(r => `<option ${value === r ? "selected" : ""}>${r}</option>`).join("")}</select>`;
 const rivalLevelInput = (attr, value, label) => `<input type="number" min="1" step="1" class="boss-name-input" value="${number(value) > 0 ? number(value) : ""}" placeholder="레벨" ${attr} aria-label="${escapeHtml(label)} 레벨">`;
 const rivalGuildOf = (member, data) => (data.guilds || []).find(guild => guild.members.includes(member));
