@@ -856,7 +856,8 @@ const rivalGuildTotal = guild => RIVAL_BOSSES.reduce((sum, boss) => sum + rivalG
 
 // 은격: 길드마다 같은 B1이라도 다른 보스를 친다. 보스 지역·레벨을 길드별(guild.bossRegions / guild.bossLevels)로 따로 기록한다.
 // 보스 이름은 입력받지 않고 지역과 레벨만 기록한다.
-const rivalBossInfo = (region, level) => [region, number(level) > 0 ? `Lv.${number(level)}` : ""].filter(Boolean).join(" ");
+// 예전 기록에 입력돼 있던 보스 이름(name)은 지우지 않고 그대로 앞에 보여준다(새로 입력받지는 않는다).
+const rivalBossInfo = (region, level, name) => [name, region, number(level) > 0 ? `Lv.${number(level)}` : ""].filter(Boolean).join(" ");
 const rivalRegionSelect = (attr, value, label) => `<select class="boss-region-select" ${attr} aria-label="${escapeHtml(label)} 지역"><option value="">지역</option>${RIVAL_REGIONS.map(r => `<option ${value === r ? "selected" : ""}>${r}</option>`).join("")}</select>`;
 const rivalLevelInput = (attr, value, label) => `<input type="number" min="1" step="1" class="boss-name-input" value="${number(value) > 0 ? number(value) : ""}" placeholder="레벨" ${attr} aria-label="${escapeHtml(label)} 레벨">`;
 const rivalGuildOf = (member, data) => (data.guilds || []).find(guild => guild.members.includes(member));
@@ -1017,14 +1018,14 @@ function ensureRivalDraft() {
 function rivalSilverHead(guild, gi, selected) {
   return RIVAL_BOSSES.map(boss => {
     const region = guild.bossRegions?.[boss] || "", level = guild.bossLevels?.[boss] || "";
-    if (selected) return `<th data-col="B${boss}">B${boss}<small class="boss-name">${escapeHtml(rivalBossInfo(region, level))}</small></th>`;
+    if (selected) return `<th data-col="B${boss}">B${boss}<small class="boss-name">${escapeHtml(rivalBossInfo(region, level, guild.bossNames?.[boss]))}</small></th>`;
     const label = `${guild.name || `길드 ${gi + 1}`} B${boss}`;
-    return `<th data-col="B${boss}">B${boss}${rivalRegionSelect(`data-silver-region="${gi}:${boss}"`, region, label)}${rivalLevelInput(`data-silver-level="${gi}:${boss}"`, level, label)}</th>`;
+    return `<th data-col="B${boss}">B${boss}${guild.bossNames?.[boss] ? `<small class="boss-name">${escapeHtml(guild.bossNames[boss])}</small>` : ""}${rivalRegionSelect(`data-silver-region="${gi}:${boss}"`, region, label)}${rivalLevelInput(`data-silver-level="${gi}:${boss}"`, level, label)}</th>`;
   }).join("");
 }
 
 function refreshRivalBossInfo(boss) {
-  const text = rivalBossInfo(state.rivalDraft.bossRegions?.[boss], state.rivalDraft.bossLevels?.[boss]);
+  const text = rivalBossInfo(state.rivalDraft.bossRegions?.[boss], state.rivalDraft.bossLevels?.[boss], state.rivalDraft.bossNames?.[boss]);
   pageContent.querySelectorAll(`[data-boss-info="${boss}"]`).forEach(el => { el.textContent = text; });
 }
 
@@ -1035,20 +1036,20 @@ function renderRivals() {
   const data = selected ? selected.payload : state.rivalDraft;
   const guilds = data.guilds || [];
   const dis = selected ? "disabled" : "";
-  const bossInfoOf = boss => escapeHtml(rivalBossInfo(data.bossRegions?.[boss], data.bossLevels?.[boss]));
+  const bossInfoOf = boss => escapeHtml(rivalBossInfo(data.bossRegions?.[boss], data.bossLevels?.[boss], data.bossNames?.[boss]));
   const sumViews = guilds.map((guild, gi) => tvEntries(`rival:${gi}`, guild.members, member => member.name));
   const bossHead = RIVAL_BOSSES.map(boss => `<th>B${boss}<small class="boss-name" data-boss-info="${boss}">${bossInfoOf(boss)}</small></th>`).join("");
   const silver = Boolean(data.silver);
   const bossHeadEdit = RIVAL_BOSSES.map(boss => silver ? `<th data-col="B${boss}">B${boss}</th>` : selected
     ? `<th data-col="B${boss}">B${boss}<small class="boss-name">${bossInfoOf(boss)}</small></th>`
-    : `<th data-col="B${boss}">B${boss}${rivalRegionSelect(`data-rival-region="${boss}"`, data.bossRegions?.[boss], `B${boss}`)}${rivalLevelInput(`data-rival-level="${boss}"`, data.bossLevels?.[boss], `B${boss}`)}</th>`).join("");
+    : `<th data-col="B${boss}">B${boss}${data.bossNames?.[boss] ? `<small class="boss-name">${escapeHtml(data.bossNames[boss])}</small>` : ""}${rivalRegionSelect(`data-rival-region="${boss}"`, data.bossRegions?.[boss], `B${boss}`)}${rivalLevelInput(`data-rival-level="${boss}"`, data.bossLevels?.[boss], `B${boss}`)}</th>`).join("");
   pageContent.innerHTML = `
     <div class="toolbar"><div class="toolbar-left"><label class="field-label">${data.silver ? "은격" : "균격"} 날짜<input class="date-input" type="date" data-rival-field="date" value="${escapeHtml(data.date || dateToday())}" ${dis}></label><label class="field-label" style="min-width:190px">제목<input type="text" data-rival-field="title" value="${escapeHtml(data.title || "")}" placeholder="예: 12월 5일 ${data.silver ? "은격" : "균격"}" ${dis}></label><label class="center-check" title="은격은 길드마다 같은 B번호라도 서로 다른 보스를 칩니다"><input type="checkbox" data-action="toggle-silver" ${data.silver ? "checked" : ""} ${dis}><span class="center-track" aria-hidden="true"></span><span class="center-text">은격 (길드별 다른 보스)</span></label></div><div class="toolbar-right">${selected ? `<button class="button button-secondary" data-action="back-current" data-kind="rivals">현재 입력으로 돌아가기</button><button class="button button-secondary" data-action="snapshot-current" data-kind="rivals">새 기록 작성</button><button class="button button-primary" data-action="copy-history" data-kind="rivals">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-rival-guild">＋ 길드 추가</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-rivals">기록 저장</button>`}</div></div>
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
     ${selected ? "" : rivalOcrPanel(guilds)}
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">보스별 길드 점수 요약</h2><span class="tv-box" data-tv-panel="rival-sum"></span><span class="chip">${guilds.length}개 길드</span>${guilds.map((guild, gi) => `<span class="chip">${escapeHtml(guild.name || `길드 ${gi + 1}`)} ${guild.members.length}명</span>`).join("")}</div>
       <div class="table-wrap"><table class="record-table" data-tv="rival-sum"><thead><tr><th data-fixed="1">길드</th><th>합계</th><th>예상총점</th>${bossHeadEdit}<th data-fixed="1">순서</th></tr></thead><tbody>
-      ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${rivalFoldButton(guild, gi, "s")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td><td class="est-cell" data-ro="gx:${gi}"><strong>${escapeHtml(rivalGuildTotalText(guild, data))}</strong></td>${RIVAL_BOSSES.map(boss => `<td class="score-cell">${silver ? `<span data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</span><small class="boss-name" data-silver-info="${gi}:${boss}">${escapeHtml(rivalBossInfo(guild.bossRegions?.[boss], guild.bossLevels?.[boss]))}</small>` : `<span data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</span>`}</td>`).join("")}<td></td></tr>${rivalFolded(guild, gi, "s") ? "" : sumViews[gi].rows.map(({ item: member, index: mi, key, hidden }) => `<tr class="rival-member-row${hidden ? " row-hidden" : ""}"><td class="name-cell" data-ro="mn:${gi}:${mi}">${rivalNameHtml(member, data)}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td><td class="est-cell" data-ro="mx:${gi}:${mi}">${escapeHtml(rivalTotalText(member, data)) || "-"}</td>${RIVAL_BOSSES.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}<td>${tvControls(`rival:${gi}`, { key, hidden })}</td></tr>`).join("")}`).join("")}
+      ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${rivalFoldButton(guild, gi, "s")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td><td class="est-cell" data-ro="gx:${gi}"><strong>${escapeHtml(rivalGuildTotalText(guild, data))}</strong></td>${RIVAL_BOSSES.map(boss => `<td class="score-cell">${silver ? `<span data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</span><small class="boss-name" data-silver-info="${gi}:${boss}">${escapeHtml(rivalBossInfo(guild.bossRegions?.[boss], guild.bossLevels?.[boss], guild.bossNames?.[boss]))}</small>` : `<span data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</span>`}</td>`).join("")}<td></td></tr>${rivalFolded(guild, gi, "s") ? "" : sumViews[gi].rows.map(({ item: member, index: mi, key, hidden }) => `<tr class="rival-member-row${hidden ? " row-hidden" : ""}"><td class="name-cell" data-ro="mn:${gi}:${mi}">${rivalNameHtml(member, data)}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td><td class="est-cell" data-ro="mx:${gi}:${mi}">${escapeHtml(rivalTotalText(member, data)) || "-"}</td>${RIVAL_BOSSES.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}<td>${tvControls(`rival:${gi}`, { key, hidden })}</td></tr>`).join("")}`).join("")}
       </tbody></table></div></section>
     ${guilds.map((guild, gi) => `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 style="display:flex;align-items:center;gap:6px">${rivalFoldButton(guild, gi, "i")}<input type="text" class="guild-name-input" value="${escapeHtml(guild.name)}" placeholder="길드명" data-rival-guild="${gi}" data-rival-prop="name" aria-label="길드명" ${dis}></h2><span class="chip">${guild.members.length}명</span>${rivalFolded(guild, gi, "i") ? `<span class="chip">합계 ${formatNumber(rivalGuildTotal(guild))}</span>` : ""}${selected ? "" : `<div class="toolbar-right"><button class="button button-secondary button-small" data-action="add-rival-member" data-guild="${gi}">＋ 닉네임 추가</button><button class="button button-danger button-small" data-action="remove-rival-guild" data-guild="${gi}">길드 삭제</button></div>`}</div>
       ${rivalFolded(guild, gi, "i") ? "" : `<div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>합계</th>${silver ? rivalSilverHead(guild, gi, selected) : bossHead}${selected ? "" : "<th>제외</th>"}</tr></thead><tbody>
@@ -2141,7 +2142,7 @@ document.addEventListener("input", event => {
     if (guild) {
       if (target.dataset.silverRegion) (guild.bossRegions ||= {})[boss] = target.value;
       else (guild.bossLevels ||= {})[boss] = target.value === "" ? "" : number(target.value);
-      pageContent.querySelectorAll(`[data-silver-info="${gi}:${boss}"]`).forEach(el => { el.textContent = rivalBossInfo(guild.bossRegions?.[boss], guild.bossLevels?.[boss]); });
+      pageContent.querySelectorAll(`[data-silver-info="${gi}:${boss}"]`).forEach(el => { el.textContent = rivalBossInfo(guild.bossRegions?.[boss], guild.bossLevels?.[boss], guild.bossNames?.[boss]); });
       if (target.dataset.silverRegion) updateRivalOutputs();
     }
   }
