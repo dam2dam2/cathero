@@ -360,3 +360,4 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .reward-matrix { --rm-hfs: clamp(10px, calc((72vw - 150px) / var(--cols, 6) / 4.6), 15px); }
 .reward-matrix thead th, .reward-matrix thead .rm-text { font-size: var(--rm-hfs); padding-left: clamp(2px, calc(var(--rm-hfs) / 2.6), 8px); padding-right: clamp(2px, calc(var(--rm-hfs) / 2.6), 8px); }
 .reward-matrix thead .rm-sub { font-size: calc(var(--rm-hfs) - 2px); }
+.boss-region-select { display: block; width: 100%; min-width: 84px; height: 24px; margin-top: 3px; padding: 0 4px; font-size: 11px; font-weight: 600; }
