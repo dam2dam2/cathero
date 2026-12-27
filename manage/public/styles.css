@@ -364,3 +364,6 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 
 .boss-swap { margin-left: 4px; padding: 0 5px; height: 20px; border: 1px solid var(--line, #cfd8d3); border-radius: 4px; background: #fff; color: inherit; font-size: 12px; line-height: 1; cursor: pointer; vertical-align: middle; }
 .boss-swap:hover { background: #eaf3ee; }
+.boss-choice.boss-add { border-style: dashed; color: #2f6b45; background: #fff; font-weight: 700; }
+.boss-choice.boss-add:hover:not(:disabled) { background: #eaf3ee; }
+.boss-choice.boss-add:disabled { opacity: .45; cursor: not-allowed; }

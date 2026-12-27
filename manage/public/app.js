@@ -34,7 +34,7 @@ function loadStrategySort() {
   } catch { return { key: "remain", dir: "desc" }; }
 }
 const state = {
-  page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyCenter: [], strategyView: null, strategySort: loadStrategySort(),
+  page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyBossCount: 10, strategyCenter: [], strategyView: null, strategySort: loadStrategySort(),
   basicInfoOpen: false,
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
@@ -153,7 +153,7 @@ async function saveDraftNow() {
   if (page === "strategy") {
     if (state.strategyView) return showToast("이전 기록 열람 중에는 임시저장할 수 없습니다.");
     await api("/api/manager/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ members: state.members }) });
-    await putDraft("strategy", { boss: state.strategyBoss, times: state.strategyTimes, center: state.strategyCenter });
+    await putDraft("strategy", { boss: state.strategyBoss, times: state.strategyTimes, center: state.strategyCenter, bossCount: state.strategyBossCount });
   } else {
     const draft = getDraft(page);
     if (!draft || state.historySelection[page]) return showToast("이전 기록 열람 중에는 임시저장할 수 없습니다.");
@@ -175,6 +175,7 @@ async function loadDraftFor(kind) {
     state.strategyTimes = draft.payload.times || {};
     state.strategyBoss = draft.payload.boss || 1;
     state.strategyCenter = Array.isArray(draft.payload.center) ? draft.payload.center.map(String) : [];
+    state.strategyBossCount = clampBossCount(draft.payload.bossCount);
   } else { setDraft(kind, draft.payload); sync.saved[kind] = JSON.stringify(draft.payload); }
   return true;
 }
@@ -276,6 +277,11 @@ function totalSecondsSelect(member, disabled) {
   return `<select class="pick-select" data-member="${escapeHtml(member.id)}" data-prop="totalSeconds" aria-label="${escapeHtml(member.name)} 총 시간" ${disabled ? "disabled" : ""}>${options.map(sec => `<option value="${sec}" ${sec === current ? "selected" : ""}>${sec}</option>`).join("")}</select>`;
 }
 
+// 보스는 기본 B1~B10이고 '보스 추가'로 최대 20개까지 늘릴 수 있다. (strategy·rivals 공통 한도)
+const MIN_BOSSES = 10, MAX_BOSSES = 20;
+const clampBossCount = value => Math.min(MAX_BOSSES, Math.max(MIN_BOSSES, Math.round(number(value)) || MIN_BOSSES));
+const bossRange = count => Array.from({ length: clampBossCount(count) }, (_, index) => index + 1);
+const strategyBossCount = () => clampBossCount(state.strategyView?.payload?.bossCount ?? state.strategyBossCount);
 // 보스 페이지별로 '지역 격추 제외'를 체크하면 그 보스는 지역 격추를 뺀 격추점((100 + 프로필 + 6) × 1.09 × 10)으로 계산한다. (저장 키는 기존 호환을 위해 center)
 const strategyCenterList = () => (state.strategyView?.payload?.center || state.strategyCenter || []).map(String).filter(key => key !== "mob");
 const bossFactor = (member, boss, center) => (100 + number(member.profileKills) + (center.includes(String(boss)) ? 0 : number(member.regionKills)) + 6) * 1.09 * 10;
@@ -318,7 +324,7 @@ function absentSummaryText(snapshot) {
     return number(time.min) * 60 + number(time.sec);
   };
   const isStandby = (member, boss) => Boolean(times[member.id]?.[boss]?.standby);
-  const lastBoss = Math.max(0, ...Array.from({ length: 10 }, (_, index) => index + 1)
+  const lastBoss = Math.max(0, ...bossRange(snapshot.payload?.bossCount)
     .filter(boss => members.some(member => secondsOf(member, boss) >= 1 || isStandby(member, boss))));
   const bosses = Array.from({ length: lastBoss }, (_, index) => index + 1);
   const missCount = new Map(members.map(member => [member.id, 0]));
@@ -344,7 +350,7 @@ function absentSummaryText(snapshot) {
 function renderStrategySummary(snapshot) {
   const members = snapshot.payload?.members || [];
   const times = snapshot.payload?.times || {};
-  const bossTotals = [...Array.from({ length: 10 }, (_, index) => index + 1), "mob"].map(boss => {
+  const bossTotals = [...bossRange(snapshot.payload?.bossCount), "mob"].map(boss => {
     const seconds = members.reduce((sum, member) => {
       const time = times[member.id]?.[boss] || {};
       return sum + number(time.min) * 60 + number(time.sec);
@@ -372,7 +378,7 @@ function renderStrategySummary(snapshot) {
     <div class="notice" style="margin-bottom:12px">이전 전략 기록 요약 · 보스별로 1초 이상 입력된 시간과 오더대기 표시만 보여줍니다. 일몹은 마지막 보스 뒤에 별도 색으로 표시됩니다.</div>
     <div class="metric-grid">
       <div class="metric"><div class="metric-label">참가자</div><div class="metric-value">${members.length}<span class="muted"> 명</span></div></div>
-      <div class="metric"><div class="metric-label">시간 입력·오더대기 보스</div><div class="metric-value">${bossTotals.filter(item => !item.mob).length}<span class="muted"> / 10</span></div></div>
+      <div class="metric"><div class="metric-label">시간 입력·오더대기 보스</div><div class="metric-value">${bossTotals.filter(item => !item.mob).length}<span class="muted"> / ${clampBossCount(snapshot.payload?.bossCount)}</span></div></div>
       <div class="metric"><div class="metric-label">총 보스 사용시간</div><div class="metric-value">${formatTime(bossTotals.reduce((sum, item) => sum + item.seconds, 0))}</div></div>
       <div class="metric"><div class="metric-label">전체 보스 점수</div><div class="metric-value">${formatNumber(rows.reduce((sum, row) => sum + row.bossValues.reduce((value, item) => value + item.score, 0), 0))}</div></div>
     </div>
@@ -425,7 +431,7 @@ function renderStrategy() {
     <div class="toolbar">
       <div class="toolbar-left">
         <label class="field-label">기록 날짜<input id="strategy-date" class="date-input" type="date" value="${escapeHtml(date)}" ${viewing ? "disabled" : ""}></label>
-        <div class="boss-switch" role="group" aria-label="현재 보스">${Array.from({ length: 10 }, (_, index) => `<button class="boss-choice ${boss === index + 1 ? "active" : ""}" data-action="select-boss" data-boss="${index + 1}" type="button" ${viewing ? "disabled" : ""}>B${index + 1}</button>`).join("")}<button class="boss-choice boss-choice-mob ${boss === "mob" ? "active" : ""}" data-action="select-boss" data-boss="mob" type="button" ${viewing ? "disabled" : ""}>일몹</button></div>
+        <div class="boss-switch" role="group" aria-label="현재 보스">${bossRange(strategyBossCount()).map((_, index) => `<button class="boss-choice ${boss === index + 1 ? "active" : ""}" data-action="select-boss" data-boss="${index + 1}" type="button" ${viewing ? "disabled" : ""}>B${index + 1}</button>`).join("")}<button class="boss-choice boss-choice-mob ${boss === "mob" ? "active" : ""}" data-action="select-boss" data-boss="mob" type="button" ${viewing ? "disabled" : ""}>일몹</button>${viewing ? "" : `<button class="boss-choice boss-add" data-action="add-strategy-boss" type="button" title="보스 추가 (최대 ${MAX_BOSSES}개)" ${strategyBossCount() >= MAX_BOSSES ? "disabled" : ""}>＋ 보스 추가</button>${strategyBossCount() > MIN_BOSSES ? `<button class="boss-choice boss-add" data-action="remove-strategy-boss" type="button" title="마지막 보스(B${strategyBossCount()}) 삭제 — 입력된 시간이 없을 때만">－ B${strategyBossCount()} 삭제</button>` : ""}`}</div>
         ${boss === "mob" ? "" : `<label class="center-check"><input type="checkbox" data-action="toggle-center" data-boss="${boss}" ${centerList.includes(String(boss)) ? "checked" : ""} ${viewing ? "disabled" : ""}><span class="center-track" aria-hidden="true"></span><span class="center-text">${bossLabel(boss)} 지역 격추 제외</span></label>`}
       </div>
       <div class="toolbar-right">
@@ -844,15 +850,18 @@ function updateKillsOutputs() {
 }
 
 /* ---------- 타길드 격전지 기록 ---------- */
-const RIVAL_BOSSES = Array.from({ length: 10 }, (_, index) => index + 1);
 const rivalFolded = (guild, gi, scope) => Boolean(state.rivalFolded[`${scope}:${guild.id || `i${gi}`}`]);
 const rivalFoldButton = (guild, gi, scope) => `<button type="button" class="fold-button" data-action="toggle-rival-fold" data-scope="${scope}" data-key="${guild.id || `i${gi}`}" aria-expanded="${!rivalFolded(guild, gi, scope)}" title="접기/펼치기">${rivalFolded(guild, gi, scope) ? "▸" : "▾"}</button>`;
 const newRivalMember = () => ({ id: makeId(), name: "", scores: {} });
 const newRivalGuild = () => ({ id: makeId(), name: "", members: [newRivalMember()] });
 const rivalScore = (member, boss) => number(member.scores?.[boss]);
 const rivalGuildBoss = (guild, boss) => guild.members.reduce((sum, member) => sum + rivalScore(member, boss), 0);
-const rivalMemberTotal = member => RIVAL_BOSSES.reduce((sum, boss) => sum + rivalScore(member, boss), 0);
-const rivalGuildTotal = guild => RIVAL_BOSSES.reduce((sum, boss) => sum + rivalGuildBoss(guild, boss), 0);
+// 길드마다 보스 수가 다를 수 있다(기본 10, 최대 20). 계산은 B1~B20 전체를 훑고, 표시는 길드별 보스 수(guild.bossCount)만큼 보여준다.
+const RIVAL_ALL_BOSSES = bossRange(MAX_BOSSES);
+const rivalBossesOf = guild => bossRange(guild?.bossCount);
+const rivalAllBossesOf = data => bossRange(Math.max(MIN_BOSSES, ...(data.guilds || []).map(guild => clampBossCount(guild.bossCount))));
+const rivalMemberTotal = member => RIVAL_ALL_BOSSES.reduce((sum, boss) => sum + rivalScore(member, boss), 0);
+const rivalGuildTotal = guild => RIVAL_ALL_BOSSES.reduce((sum, boss) => sum + rivalGuildBoss(guild, boss), 0);
 
 // 은격: 길드마다 같은 B1이라도 다른 보스를 친다. 보스 지역·레벨을 길드별(guild.bossRegions / guild.bossLevels)로 따로 기록한다.
 // 보스 이름은 입력받지 않고 지역과 레벨만 기록한다.
@@ -911,7 +920,7 @@ function rivalManualExtras(member) {
   if (bare) {
     const value = Number(bare[0]), keys = Object.keys(auto);
     if (keys.length && keys.every(boss => auto[boss] === value)) return {};
-    return Object.fromEntries(RIVAL_BOSSES.map(boss => [boss, value]));
+    return Object.fromEntries(RIVAL_ALL_BOSSES.map(boss => [boss, value]));
   }
   const all = parseRivalExtras(member.extraText);
   return Object.fromEntries(Object.entries(all).filter(([boss, value]) => auto[boss] !== value));
@@ -936,7 +945,7 @@ function syncAllRivalAutoExtras(data) {
 function rivalEstimateCell(member, region, data, manualExtras = rivalManualExtras(member)) {
   const regions = rivalRegionsFor(member, data);
   const extras = manualExtras;
-  let entries = RIVAL_BOSSES.filter(boss => regions[boss] === region && rivalScore(member, boss) > 0)
+  let entries = RIVAL_ALL_BOSSES.filter(boss => regions[boss] === region && rivalScore(member, boss) > 0)
     .map(boss => ({ boss, score: rivalScore(member, boss), extra: extras[boss] ?? null }));
   if (!entries.length) return { text: "-", title: "해당 지역 보스 점수가 없습니다", found: [] };
   let found = rivalWaveCandidates(entries);
@@ -1015,13 +1024,13 @@ function ensureRivalDraft() {
   if (!state.rivalDraft) state.rivalDraft = { date: dateToday(), title: "", guilds: [newRivalGuild()] };
 }
 
-const rivalSwapButton = (gi, boss) => boss >= RIVAL_BOSSES.length ? "" : `<button class="boss-swap" type="button" data-action="swap-rival-boss" data-guild="${gi}" data-boss="${boss}" title="이 길드의 B${boss}와 B${boss + 1} 순서 바꾸기" aria-label="${gi + 1}번째 길드 B${boss}와 B${boss + 1} 순서 바꾸기">⇄</button>`;
+const rivalSwapButton = (gi, boss, count = MIN_BOSSES) => boss >= count ? "" : `<button class="boss-swap" type="button" data-action="swap-rival-boss" data-guild="${gi}" data-boss="${boss}" title="이 길드의 B${boss}와 B${boss + 1} 순서 바꾸기" aria-label="${gi + 1}번째 길드 B${boss}와 B${boss + 1} 순서 바꾸기">⇄</button>`;
 function rivalSilverHead(guild, gi, selected) {
-  return RIVAL_BOSSES.map(boss => {
+  return rivalBossesOf(guild).map(boss => {
     const region = guild.bossRegions?.[boss] || "", level = guild.bossLevels?.[boss] || "";
     if (selected) return `<th data-col="B${boss}">B${boss}<small class="boss-name">${escapeHtml(rivalBossInfo(region, level, guild.bossNames?.[boss]))}</small></th>`;
     const label = `${guild.name || `길드 ${gi + 1}`} B${boss}`;
-    return `<th data-col="B${boss}">B${boss}${rivalSwapButton(gi, boss)}${guild.bossNames?.[boss] ? `<small class="boss-name">${escapeHtml(guild.bossNames[boss])}</small>` : ""}${rivalRegionSelect(`data-silver-region="${gi}:${boss}"`, region, label)}${rivalLevelInput(`data-silver-level="${gi}:${boss}"`, level, label)}</th>`;
+    return `<th data-col="B${boss}">B${boss}${rivalSwapButton(gi, boss, clampBossCount(guild.bossCount))}${guild.bossNames?.[boss] ? `<small class="boss-name">${escapeHtml(guild.bossNames[boss])}</small>` : ""}${rivalRegionSelect(`data-silver-region="${gi}:${boss}"`, region, label)}${rivalLevelInput(`data-silver-level="${gi}:${boss}"`, level, label)}</th>`;
   }).join("");
 }
 
@@ -1055,9 +1064,10 @@ function renderRivals() {
   const dis = selected ? "disabled" : "";
   const bossInfoOf = boss => escapeHtml(rivalBossInfo(data.bossRegions?.[boss], data.bossLevels?.[boss], data.bossNames?.[boss]));
   const sumViews = guilds.map((guild, gi) => tvEntries(`rival:${gi}`, guild.members, member => member.name));
-  const bossHead = RIVAL_BOSSES.map(boss => `<th>B${boss}<small class="boss-name" data-boss-info="${boss}">${bossInfoOf(boss)}</small></th>`).join("");
+  const allBosses = rivalAllBossesOf(data);
+  const bossHead = allBosses.map(boss => `<th>B${boss}<small class="boss-name" data-boss-info="${boss}">${bossInfoOf(boss)}</small></th>`).join("");
   const silver = Boolean(data.silver);
-  const bossHeadEdit = RIVAL_BOSSES.map(boss => silver ? `<th data-col="B${boss}">B${boss}</th>` : selected
+  const bossHeadEdit = allBosses.map(boss => silver ? `<th data-col="B${boss}">B${boss}</th>` : selected
     ? `<th data-col="B${boss}">B${boss}<small class="boss-name">${bossInfoOf(boss)}</small></th>`
     : `<th data-col="B${boss}">B${boss}${data.bossNames?.[boss] ? `<small class="boss-name">${escapeHtml(data.bossNames[boss])}</small>` : ""}${rivalRegionSelect(`data-rival-region="${boss}"`, data.bossRegions?.[boss], `B${boss}`)}${rivalLevelInput(`data-rival-level="${boss}"`, data.bossLevels?.[boss], `B${boss}`)}</th>`).join("");
   pageContent.innerHTML = `
@@ -1066,12 +1076,12 @@ function renderRivals() {
     ${selected ? "" : rivalOcrPanel(guilds)}
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">보스별 길드 점수 요약</h2><span class="tv-box" data-tv-panel="rival-sum"></span><span class="chip">${guilds.length}개 길드</span>${guilds.map((guild, gi) => `<span class="chip">${escapeHtml(guild.name || `길드 ${gi + 1}`)} ${guild.members.length}명</span>`).join("")}</div>
       <div class="table-wrap"><table class="record-table" data-tv="rival-sum"><thead><tr><th data-fixed="1">길드</th><th>합계</th><th>예상총점</th>${bossHeadEdit}<th data-fixed="1">순서</th></tr></thead><tbody>
-      ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${rivalFoldButton(guild, gi, "s")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td><td class="est-cell" data-ro="gx:${gi}"><strong>${escapeHtml(rivalGuildTotalText(guild, data))}</strong></td>${RIVAL_BOSSES.map(boss => `<td class="score-cell">${silver ? `<span data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</span><small class="boss-name" data-silver-info="${gi}:${boss}">${escapeHtml(rivalBossInfo(guild.bossRegions?.[boss], guild.bossLevels?.[boss], guild.bossNames?.[boss]))}</small>` : `<span data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</span>`}</td>`).join("")}<td></td></tr>${rivalFolded(guild, gi, "s") ? "" : sumViews[gi].rows.map(({ item: member, index: mi, key, hidden }) => `<tr class="rival-member-row${hidden ? " row-hidden" : ""}"><td class="name-cell" data-ro="mn:${gi}:${mi}">${rivalNameHtml(member, data)}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td><td class="est-cell" data-ro="mx:${gi}:${mi}">${escapeHtml(rivalTotalText(member, data)) || "-"}</td>${RIVAL_BOSSES.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}<td>${tvControls(`rival:${gi}`, { key, hidden })}</td></tr>`).join("")}`).join("")}
+      ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${rivalFoldButton(guild, gi, "s")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td><td class="est-cell" data-ro="gx:${gi}"><strong>${escapeHtml(rivalGuildTotalText(guild, data))}</strong></td>${allBosses.map(boss => `<td class="score-cell">${silver ? `<span data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</span><small class="boss-name" data-silver-info="${gi}:${boss}">${escapeHtml(rivalBossInfo(guild.bossRegions?.[boss], guild.bossLevels?.[boss], guild.bossNames?.[boss]))}</small>` : `<span data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</span>`}</td>`).join("")}<td></td></tr>${rivalFolded(guild, gi, "s") ? "" : sumViews[gi].rows.map(({ item: member, index: mi, key, hidden }) => `<tr class="rival-member-row${hidden ? " row-hidden" : ""}"><td class="name-cell" data-ro="mn:${gi}:${mi}">${rivalNameHtml(member, data)}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td><td class="est-cell" data-ro="mx:${gi}:${mi}">${escapeHtml(rivalTotalText(member, data)) || "-"}</td>${allBosses.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}<td>${tvControls(`rival:${gi}`, { key, hidden })}</td></tr>`).join("")}`).join("")}
       </tbody></table></div></section>
-    ${guilds.map((guild, gi) => `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 style="display:flex;align-items:center;gap:6px">${rivalFoldButton(guild, gi, "i")}<input type="text" class="guild-name-input" value="${escapeHtml(guild.name)}" placeholder="길드명" data-rival-guild="${gi}" data-rival-prop="name" aria-label="길드명" ${dis}></h2><span class="chip">${guild.members.length}명</span>${rivalFolded(guild, gi, "i") ? `<span class="chip">합계 ${formatNumber(rivalGuildTotal(guild))}</span>` : ""}${selected ? "" : `<div class="toolbar-right"><button class="button button-secondary button-small" data-action="add-rival-member" data-guild="${gi}">＋ 닉네임 추가</button><button class="button button-danger button-small" data-action="remove-rival-guild" data-guild="${gi}">길드 삭제</button></div>`}</div>
-      ${rivalFolded(guild, gi, "i") ? "" : `<div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>합계</th>${silver ? rivalSilverHead(guild, gi, selected) : (selected ? bossHead : RIVAL_BOSSES.map(boss => `<th>B${boss}${rivalSwapButton(gi, boss)}<small class="boss-name" data-boss-info="${boss}">${bossInfoOf(boss)}</small></th>`).join(""))}${selected ? "" : "<th>제외</th>"}</tr></thead><tbody>
-      ${guild.members.map((member, mi) => `<tr><td><input type="text" value="${escapeHtml(member.name)}" placeholder="닉네임" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-prop="name" ${dis}></td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td>${RIVAL_BOSSES.map(boss => `<td><input type="number" min="0" step="any" value="${rivalScore(member, boss) || ""}" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-boss="${boss}" aria-label="${escapeHtml(member.name)} B${boss} 점수" ${dis}></td>`).join("")}${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-rival-member" data-guild="${gi}" data-member="${mi}" aria-label="길드원 제외">×</button></td>`}</tr>`).join("")}
-      <tr class="summary-total"><th>길드 합계</th><td class="score-cell" data-ro="gt:${gi}">${formatNumber(rivalGuildTotal(guild))}</td>${RIVAL_BOSSES.map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}${selected ? "" : "<td></td>"}</tr>
+    ${guilds.map((guild, gi) => `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 style="display:flex;align-items:center;gap:6px">${rivalFoldButton(guild, gi, "i")}<input type="text" class="guild-name-input" value="${escapeHtml(guild.name)}" placeholder="길드명" data-rival-guild="${gi}" data-rival-prop="name" aria-label="길드명" ${dis}></h2><span class="chip">${guild.members.length}명</span>${rivalFolded(guild, gi, "i") ? `<span class="chip">합계 ${formatNumber(rivalGuildTotal(guild))}</span>` : ""}${selected ? "" : `<div class="toolbar-right"><button class="button button-secondary button-small" data-action="add-rival-member" data-guild="${gi}">＋ 닉네임 추가</button><button class="button button-secondary button-small" data-action="add-rival-boss" data-guild="${gi}" title="이 길드에 보스 추가 (최대 ${MAX_BOSSES}개)" ${clampBossCount(guild.bossCount) >= MAX_BOSSES ? "disabled" : ""}>＋ 보스 추가</button>${clampBossCount(guild.bossCount) > MIN_BOSSES ? `<button class="button button-secondary button-small" data-action="remove-rival-boss" data-guild="${gi}" title="이 길드의 마지막 보스 삭제 — 점수가 없을 때만">－ B${clampBossCount(guild.bossCount)} 삭제</button>` : ""}<button class="button button-danger button-small" data-action="remove-rival-guild" data-guild="${gi}">길드 삭제</button></div>`}</div>
+      ${rivalFolded(guild, gi, "i") ? "" : `<div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>합계</th>${silver ? rivalSilverHead(guild, gi, selected) : (selected ? bossHead : rivalBossesOf(guild).map(boss => `<th>B${boss}${rivalSwapButton(gi, boss, clampBossCount(guild.bossCount))}<small class="boss-name" data-boss-info="${boss}">${bossInfoOf(boss)}</small></th>`).join(""))}${selected ? "" : "<th>제외</th>"}</tr></thead><tbody>
+      ${guild.members.map((member, mi) => `<tr><td><input type="text" value="${escapeHtml(member.name)}" placeholder="닉네임" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-prop="name" ${dis}></td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td>${rivalBossesOf(guild).map(boss => `<td><input type="number" min="0" step="any" value="${rivalScore(member, boss) || ""}" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-boss="${boss}" aria-label="${escapeHtml(member.name)} B${boss} 점수" ${dis}></td>`).join("")}${selected ? "" : `<td><button class="button button-danger button-small" data-action="remove-rival-member" data-guild="${gi}" data-member="${mi}" aria-label="길드원 제외">×</button></td>`}</tr>`).join("")}
+      <tr class="summary-total"><th>길드 합계</th><td class="score-cell" data-ro="gt:${gi}">${formatNumber(rivalGuildTotal(guild))}</td>${rivalBossesOf(guild).map(boss => `<td class="score-cell" data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</td>`).join("")}${selected ? "" : "<td></td>"}</tr>
       </tbody></table></div>`}</section>`).join("")}
     ${rivalEstimatePanel(guilds, data, selected)}
     ${recordHistory("rivals")}`;
@@ -1085,7 +1095,7 @@ function rivalOcrPanel(guilds) {
   const ocr = state.rivalOcr;
   return `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">순위 이미지로 점수 등록</h2></div>
     <div class="panel-body"><div class="ocr-form">
-      <label class="field-label">보스<select data-ocr-field="boss" ${ocr.busy ? "disabled" : ""}>${RIVAL_BOSSES.map(boss => `<option value="${boss}" ${Number(ocr.boss) === boss ? "selected" : ""}>B${boss}</option>`).join("")}</select></label>
+      <label class="field-label">보스<select data-ocr-field="boss" ${ocr.busy ? "disabled" : ""}>${RIVAL_ALL_BOSSES.map(boss => `<option value="${boss}" ${Number(ocr.boss) === boss ? "selected" : ""}>B${boss}</option>`).join("")}</select></label>
       <label class="field-label">길드<select data-ocr-field="guild" ${ocr.busy ? "disabled" : ""}><option value="">이미지에서 자동 인식</option>${guilds.map((guild, gi) => `<option value="${gi}" ${String(ocr.guild) === String(gi) ? "selected" : ""}>${escapeHtml(guild.name || `길드 ${gi + 1}`)}</option>`).join("")}</select></label>
       <label class="field-label ocr-files">이미지 (여러 장 가능)<input type="file" id="ocr-files" accept="image/*" multiple ${ocr.busy ? "disabled" : ""}></label>
       <button class="button button-primary" data-action="run-rival-ocr" ${ocr.busy ? "disabled" : ""}>이미지 읽어 점수 등록</button>
@@ -1840,6 +1850,21 @@ document.addEventListener("click", async event => {
     if (action === "toggle-silver") {
       state.rivalDraft.silver = button.checked; renderRivals(); return;
     }
+    if (action === "add-strategy-boss") {
+      if (state.strategyBossCount >= MAX_BOSSES) return;
+      state.strategyBossCount += 1; state.strategyBoss = state.strategyBossCount; renderStrategy(); return;
+    }
+    if (action === "remove-strategy-boss") {
+      const last = state.strategyBossCount;
+      if (last <= MIN_BOSSES) return;
+      const used = state.members.some(member => { const t = state.strategyTimes[member.id]?.[last]; return t && (number(t.min) * 60 + number(t.sec) >= 1 || t.standby); });
+      if (used) return showToast(`B${last}에 입력된 시간·오더대기가 있어 삭제할 수 없습니다. 먼저 비워 주세요.`);
+      state.members.forEach(member => { delete state.strategyTimes[member.id]?.[last]; });
+      state.strategyCenter = state.strategyCenter.filter(key => key !== String(last));
+      state.strategyBossCount -= 1;
+      if (state.strategyBoss === last) state.strategyBoss = state.strategyBossCount;
+      renderStrategy(); return;
+    }
     if (action === "select-boss") { state.strategyBoss = button.dataset.boss === "mob" ? "mob" : Number(button.dataset.boss); renderStrategy(); }
     if (action === "add-member") {
       state.members.push(normalizeMember({ id: makeId(), name: "새 참가자", totalMin: 20 }, state.members.length));
@@ -1859,7 +1884,7 @@ document.addEventListener("click", async event => {
     if (action === "save-strategy") {
       await saveSettings();
       const date = pageContent.querySelector("#strategy-date").value || dateToday();
-      const payload = { members: state.members, boss: state.strategyBoss, times: state.strategyTimes, center: state.strategyCenter };
+      const payload = { members: state.members, boss: state.strategyBoss, times: state.strategyTimes, center: state.strategyCenter, bossCount: state.strategyBossCount };
       await saveSnapshot("strategy", date, payload, date);
       showToast("전략표를 날짜 기록으로 저장했습니다. 새로 작성하려면 '새 기록 작성'을 누르세요.");
     }
@@ -1868,7 +1893,8 @@ document.addEventListener("click", async event => {
       state.strategyTimes = {};
       state.strategyBoss = 1;
       state.strategyCenter = [];
-      try { await putDraft("strategy", { boss: 1, times: {}, center: [] }); } catch { /* 다음 임시저장 때 덮어쓴다 */ }
+      state.strategyBossCount = MIN_BOSSES;
+      try { await putDraft("strategy", { boss: 1, times: {}, center: [], bossCount: MIN_BOSSES }); } catch { /* 다음 임시저장 때 덮어쓴다 */ }
       renderStrategy(); showToast("새 전략표를 작성할 수 있습니다.");
     }
     if (action === "back-current") { state.historySelection[button.dataset.kind] = null; render(); }
@@ -1889,6 +1915,7 @@ document.addEventListener("click", async event => {
         state.strategyTimes = payload.times || {};
         state.strategyBoss = payload.boss || 1;
         state.strategyCenter = (payload.center || []).map(String);
+        state.strategyBossCount = clampBossCount(payload.bossCount);
         state.strategyView = null;
       } else {
         if (kind === "attendance") {
@@ -1998,6 +2025,20 @@ document.addEventListener("click", async event => {
     }
     if (action === "add-rival-guild") { state.rivalDraft.guilds.push(newRivalGuild()); renderRivals(); }
     if (action === "remove-rival-guild") { state.rivalDraft.guilds.splice(Number(button.dataset.guild), 1); renderRivals(); }
+    if (action === "add-rival-boss") {
+      const guild = state.rivalDraft.guilds[Number(button.dataset.guild)];
+      if (guild && clampBossCount(guild.bossCount) < MAX_BOSSES) { guild.bossCount = clampBossCount(guild.bossCount) + 1; renderRivals(); }
+      return;
+    }
+    if (action === "remove-rival-boss") {
+      const guild = state.rivalDraft.guilds[Number(button.dataset.guild)];
+      const last = guild ? clampBossCount(guild.bossCount) : 0;
+      if (!guild || last <= MIN_BOSSES) return;
+      if (guild.members.some(member => rivalScore(member, last) > 0)) return showToast(`B${last}에 입력된 점수가 있어 삭제할 수 없습니다. 먼저 비워 주세요.`);
+      guild.members.forEach(member => { delete member.scores?.[last]; });
+      ["bossRegions", "bossLevels", "bossNames"].forEach(key => { if (guild[key]) delete guild[key][last]; });
+      guild.bossCount = last - 1; renderRivals(); return;
+    }
     if (action === "add-rival-member") { state.rivalDraft.guilds[Number(button.dataset.guild)].members.push(newRivalMember()); renderRivals(); }
     if (action === "remove-rival-member") { state.rivalDraft.guilds[Number(button.dataset.guild)].members.splice(Number(button.dataset.member), 1); renderRivals(); }
     if (action === "save-rivals") {
