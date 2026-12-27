@@ -30,7 +30,7 @@ function loadStrategySort() {
     const raw = localStorage.getItem("cathero-manager-strategy-sort");
     if (raw === null) return { key: "remain", dir: "desc" };
     const v = JSON.parse(raw);
-    return v && ["remain", "remainScore"].includes(v.key) && ["asc", "desc"].includes(v.dir) ? v : null;
+    return v && ["remain", "remainScore", "used", "currentSeconds"].includes(v.key) && ["asc", "desc"].includes(v.dir) ? v : null;
   } catch { return { key: "remain", dir: "desc" }; }
 }
 const state = {
@@ -390,10 +390,10 @@ function renderStrategySummary(snapshot) {
 }
 
 // 남은시간 / 남은점수 열 정렬 (표시 순서만 바꾸며 참가자 순서는 유지)
-function sortHeader(key, label) {
+function sortHeader(key, label, cls = "") {
   const active = state.strategySort?.key === key;
   const arrow = active ? (state.strategySort.dir === "asc" ? " ▲" : " ▼") : "";
-  return `<th><button type="button" class="sort-button ${active ? "active" : ""}" data-action="sort-strategy" data-key="${key}" title="클릭: 오름차순 → 내림차순 → 해제">${label}${arrow}</button></th>`;
+  return `<th${cls ? ` class="${cls}"` : ""}><button type="button" class="sort-button ${active ? "active" : ""}" data-action="sort-strategy" data-key="${key}" title="클릭: 오름차순 → 내림차순 → 해제">${label}${arrow}</button></th>`;
 }
 function strategyOrder(metrics) {
   const order = metrics.map((_, index) => index);
@@ -451,7 +451,7 @@ function renderStrategy() {
     </details>
     <div class="panel">
       <div class="panel-header"><h2>전략표 · ${bossLabel(boss)}</h2><span class="chip">${viewing ? "이전 기록" : "자동 계산"}</span></div>
-      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th><th class="active-boss-column">${bossLabel(boss)} 사용시간</th><th>사용시간</th><th>${bossLabel(boss)} 점수</th>${sortHeader("remain", "남은시간 / 총시간")}${sortHeader("remainScore", "남은점수 / 총점수")}${boss === "mob" ? "" : `<th>${bossLabel(boss)} 오더대기</th>`}</tr></thead>
+      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th>${sortHeader("currentSeconds", `${bossLabel(boss)} 사용시간`, "active-boss-column")}<th>${bossLabel(boss)} 점수</th>${sortHeader("used", "사용시간")}${sortHeader("remain", "남은시간 / 총시간")}${sortHeader("remainScore", "남은점수 / 총점수")}${boss === "mob" ? "" : `<th>${bossLabel(boss)} 오더대기</th>`}</tr></thead>
       <tbody>${strategyOrder(metrics).map(index => {
         const member = members[index];
         const score = metrics[index];
@@ -463,7 +463,7 @@ function renderStrategy() {
             const time = (times[member.id] || {})[boss] || {};
             return `<td class="boss-time-column active-boss-column"><div class="time-cell"><input type="number" min="0" value="${number(time.min)}" data-member="${escapeHtml(member.id)}" data-time="min" data-boss="${boss}" aria-label="${escapeHtml(member.name)} ${bossLabel(boss)} 분" ${disabled}><span>:</span><input type="number" min="0" max="59" value="${number(time.sec)}" data-member="${escapeHtml(member.id)}" data-time="sec" data-boss="${boss}" aria-label="${escapeHtml(member.name)} ${bossLabel(boss)} 초" ${disabled}></div></td>`;
           })()}
-          <td data-output="used" class="muted">${formatTime(score.used)}</td><td data-output="currentScore" class="score-cell">${formatNumber(score.currentScore)}</td><td data-output="remainTime">${formatTime(score.remain)} / ${formatTime(score.total)}</td><td data-output="remainScore" class="score-cell">${formatNumber(score.remainScore)} / ${formatNumber(score.totalScore)}</td>
+          <td data-output="currentScore" class="score-cell">${formatNumber(score.currentScore)}</td><td data-output="used" class="muted">${formatTime(score.used)}</td><td data-output="remainTime">${formatTime(score.remain)} / ${formatTime(score.total)}</td><td data-output="remainScore" class="score-cell">${formatNumber(score.remainScore)} / ${formatNumber(score.totalScore)}</td>
           ${boss === "mob" ? "" : `<td class="standby-cell"><input type="checkbox" data-standby-member="${escapeHtml(member.id)}" data-boss="${boss}" ${times[member.id]?.[boss]?.standby ? "checked" : ""} aria-label="${escapeHtml(member.name)} ${bossLabel(boss)} 오더대기" ${disabled}></td>`}
         </tr>`;
       }).join("")}</tbody></table></div>
