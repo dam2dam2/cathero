@@ -361,3 +361,6 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .reward-matrix thead th, .reward-matrix thead .rm-text { font-size: var(--rm-hfs); padding-left: clamp(2px, calc(var(--rm-hfs) / 2.6), 8px); padding-right: clamp(2px, calc(var(--rm-hfs) / 2.6), 8px); }
 .reward-matrix thead .rm-sub { font-size: calc(var(--rm-hfs) - 2px); }
 .boss-region-select { display: block; width: 100%; min-width: 84px; height: 24px; margin-top: 3px; padding: 0 4px; font-size: 11px; font-weight: 600; }
+
+.boss-swap { margin-left: 4px; padding: 0 5px; height: 20px; border: 1px solid var(--line, #cfd8d3); border-radius: 4px; background: #fff; color: inherit; font-size: 12px; line-height: 1; cursor: pointer; vertical-align: middle; }
+.boss-swap:hover { background: #eaf3ee; }
