@@ -34,7 +34,7 @@ function loadStrategySort() {
   } catch { return { key: "remain", dir: "desc" }; }
 }
 const state = {
-  page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyBossCount: 10, strategyCenter: [], strategyView: null, strategySort: loadStrategySort(),
+  page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyBossCount: 10, strategyCenter: [], rivalSumSort: null, strategyView: null, strategySort: loadStrategySort(),
   basicInfoOpen: false,
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
@@ -1025,6 +1025,13 @@ function ensureRivalDraft() {
 }
 
 const rivalSwapButton = (gi, boss, count = MIN_BOSSES) => boss >= count ? "" : `<button class="boss-swap" type="button" data-action="swap-rival-boss" data-guild="${gi}" data-boss="${boss}" title="이 길드의 B${boss}와 B${boss + 1} 순서 바꾸기" aria-label="${gi + 1}번째 길드 B${boss}와 B${boss + 1} 순서 바꾸기">⇄</button>`;
+// 요약표 '합계' 머리글 정렬: 길드 줄의 표시 순서만 바꾸고 실제 길드 순서(데이터)는 그대로 둔다.
+function rivalSumOrder(guilds) {
+  const order = guilds.map((_, index) => index), sort = state.rivalSumSort;
+  if (!sort) return order;
+  const sign = sort === "asc" ? 1 : -1;
+  return order.sort((a, b) => sign * (rivalGuildTotal(guilds[a]) - rivalGuildTotal(guilds[b])) || a - b);
+}
 function rivalSilverHead(guild, gi, selected) {
   return rivalBossesOf(guild).map(boss => {
     const region = guild.bossRegions?.[boss] || "", level = guild.bossLevels?.[boss] || "";
@@ -1075,8 +1082,8 @@ function renderRivals() {
     ${selected ? `<div class="notice" style="margin-bottom:12px">이전 기록 열람 중 · ${escapeHtml(selected.title)}</div>` : ""}
     ${selected ? "" : rivalOcrPanel(guilds)}
     <section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title">보스별 길드 점수 요약</h2><span class="tv-box" data-tv-panel="rival-sum"></span><span class="chip">${guilds.length}개 길드</span>${guilds.map((guild, gi) => `<span class="chip">${escapeHtml(guild.name || `길드 ${gi + 1}`)} ${guild.members.length}명</span>`).join("")}</div>
-      <div class="table-wrap"><table class="record-table" data-tv="rival-sum"><thead><tr><th data-fixed="1">길드</th><th>합계</th><th>예상총점</th>${bossHeadEdit}<th data-fixed="1">순서</th></tr></thead><tbody>
-      ${guilds.map((guild, gi) => `<tr class="rival-guild-row"><td class="name-cell">${rivalFoldButton(guild, gi, "s")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td><td class="est-cell" data-ro="gx:${gi}"><strong>${escapeHtml(rivalGuildTotalText(guild, data))}</strong></td>${allBosses.map(boss => `<td class="score-cell">${silver ? `<span data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</span><small class="boss-name" data-silver-info="${gi}:${boss}">${escapeHtml(rivalBossInfo(guild.bossRegions?.[boss], guild.bossLevels?.[boss], guild.bossNames?.[boss]))}</small>` : `<span data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</span>`}</td>`).join("")}<td></td></tr>${rivalFolded(guild, gi, "s") ? "" : sumViews[gi].rows.map(({ item: member, index: mi, key, hidden }) => `<tr class="rival-member-row${hidden ? " row-hidden" : ""}"><td class="name-cell" data-ro="mn:${gi}:${mi}">${rivalNameHtml(member, data)}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td><td class="est-cell" data-ro="mx:${gi}:${mi}">${escapeHtml(rivalTotalText(member, data)) || "-"}</td>${allBosses.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}<td>${tvControls(`rival:${gi}`, { key, hidden })}</td></tr>`).join("")}`).join("")}
+      <div class="table-wrap"><table class="record-table" data-tv="rival-sum"><thead><tr><th data-fixed="1">길드</th><th><button type="button" class="sort-button ${state.rivalSumSort ? "active" : ""}" data-action="sort-rival-sum" title="클릭: 내림차순 → 오름차순 → 해제 (표시 순서만 바뀝니다)">합계${state.rivalSumSort === "desc" ? " ▼" : state.rivalSumSort === "asc" ? " ▲" : ""}</button></th><th>예상총점</th>${bossHeadEdit}<th data-fixed="1">순서</th></tr></thead><tbody>
+      ${rivalSumOrder(guilds).map(gi => [guilds[gi], gi]).map(([guild, gi]) => `<tr class="rival-guild-row"><td class="name-cell">${rivalFoldButton(guild, gi, "s")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</td><td class="score-cell" data-ro="gt:${gi}"><strong>${formatNumber(rivalGuildTotal(guild))}</strong></td><td class="est-cell" data-ro="gx:${gi}"><strong>${escapeHtml(rivalGuildTotalText(guild, data))}</strong></td>${allBosses.map(boss => `<td class="score-cell">${silver ? `<span data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</span><small class="boss-name" data-silver-info="${gi}:${boss}">${escapeHtml(rivalBossInfo(guild.bossRegions?.[boss], guild.bossLevels?.[boss], guild.bossNames?.[boss]))}</small>` : `<span data-ro="gb:${gi}:${boss}">${formatNumber(rivalGuildBoss(guild, boss))}</span>`}</td>`).join("")}<td>${selected ? "" : `<div class="rank-cell"><button class="mini-button" type="button" data-action="move-rival-guild" data-guild="${gi}" data-dir="-1" aria-label="길드 위로" title="길드 순서 올리기" ${gi === 0 || state.rivalSumSort ? "disabled" : ""}>▲</button><button class="mini-button" type="button" data-action="move-rival-guild" data-guild="${gi}" data-dir="1" aria-label="길드 아래로" title="길드 순서 내리기" ${gi === guilds.length - 1 || state.rivalSumSort ? "disabled" : ""}>▼</button></div>`}</td></tr>${rivalFolded(guild, gi, "s") ? "" : sumViews[gi].rows.map(({ item: member, index: mi, key, hidden }) => `<tr class="rival-member-row${hidden ? " row-hidden" : ""}"><td class="name-cell" data-ro="mn:${gi}:${mi}">${rivalNameHtml(member, data)}</td><td class="score-cell" data-ro="mt:${gi}:${mi}">${formatNumber(rivalMemberTotal(member))}</td><td class="est-cell" data-ro="mx:${gi}:${mi}">${escapeHtml(rivalTotalText(member, data)) || "-"}</td>${allBosses.map(boss => `<td data-ro="ms:${gi}:${mi}:${boss}">${rivalScore(member, boss) ? formatNumber(rivalScore(member, boss)) : "-"}</td>`).join("")}<td>${tvControls(`rival:${gi}`, { key, hidden })}</td></tr>`).join("")}`).join("")}
       </tbody></table></div></section>
     ${guilds.map((guild, gi) => `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 style="display:flex;align-items:center;gap:6px">${rivalFoldButton(guild, gi, "i")}<input type="text" class="guild-name-input" value="${escapeHtml(guild.name)}" placeholder="길드명" data-rival-guild="${gi}" data-rival-prop="name" aria-label="길드명" ${dis}></h2><span class="chip">${guild.members.length}명</span>${rivalFolded(guild, gi, "i") ? `<span class="chip">합계 ${formatNumber(rivalGuildTotal(guild))}</span>` : ""}${selected ? "" : `<div class="toolbar-right"><button class="button button-secondary button-small" data-action="add-rival-member" data-guild="${gi}">＋ 닉네임 추가</button><button class="button button-secondary button-small" data-action="add-rival-boss" data-guild="${gi}" title="이 길드에 보스 추가 (최대 ${MAX_BOSSES}개)" ${clampBossCount(guild.bossCount) >= MAX_BOSSES ? "disabled" : ""}>＋ 보스 추가</button>${clampBossCount(guild.bossCount) > MIN_BOSSES ? `<button class="button button-secondary button-small" data-action="remove-rival-boss" data-guild="${gi}" title="이 길드의 마지막 보스 삭제 — 점수가 없을 때만">－ B${clampBossCount(guild.bossCount)} 삭제</button>` : ""}<button class="button button-danger button-small" data-action="remove-rival-guild" data-guild="${gi}">길드 삭제</button></div>`}</div>
       ${rivalFolded(guild, gi, "i") ? "" : `<div class="table-wrap"><table class="record-table"><thead><tr><th>닉네임</th><th>합계</th>${silver ? rivalSilverHead(guild, gi, selected) : (selected ? bossHead : rivalBossesOf(guild).map(boss => `<th>B${boss}${rivalSwapButton(gi, boss, clampBossCount(guild.bossCount))}<small class="boss-name" data-boss-info="${boss}">${bossInfoOf(boss)}</small></th>`).join(""))}${selected ? "" : "<th>제외</th>"}</tr></thead><tbody>
@@ -2025,6 +2032,20 @@ document.addEventListener("click", async event => {
     }
     if (action === "add-rival-guild") { state.rivalDraft.guilds.push(newRivalGuild()); renderRivals(); }
     if (action === "remove-rival-guild") { state.rivalDraft.guilds.splice(Number(button.dataset.guild), 1); renderRivals(); }
+    if (action === "sort-rival-sum") {
+      state.rivalSumSort = state.rivalSumSort === null ? "desc" : state.rivalSumSort === "desc" ? "asc" : null;
+      renderRivals(); return;
+    }
+    if (action === "move-rival-guild") {
+      const guilds = state.rivalDraft.guilds, from = Number(button.dataset.guild), to = from + Number(button.dataset.dir);
+      if (!guilds[from] || !guilds[to]) return;
+      [guilds[from], guilds[to]] = [guilds[to], guilds[from]];
+      // 길드별 표 보기 설정(정렬·순서)은 표 이름에 길드 번호가 들어 있어 함께 맞바꾼다.
+      const a = `rival:${from}`, b = `rival:${to}`, tmp = tvStore[a];
+      if (tvStore[b]) tvStore[a] = tvStore[b]; else delete tvStore[a];
+      if (tmp) tvStore[b] = tmp; else delete tvStore[b];
+      renderRivals(); return;
+    }
     if (action === "add-rival-boss") {
       const guild = state.rivalDraft.guilds[Number(button.dataset.guild)];
       if (guild && clampBossCount(guild.bossCount) < MAX_BOSSES) { guild.bossCount = clampBossCount(guild.bossCount) + 1; renderRivals(); }
