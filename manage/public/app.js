@@ -286,10 +286,10 @@ function scoreMember(member, times, boss, center = strategyCenterList()) {
   const current = memberTimes[boss] || {};
   const currentSeconds = number(current.min) * 60 + number(current.sec);
   const factor = (100 + number(member.profileKills) + number(member.regionKills) + 6) * 1.09 * 10;
-  // 지역 격추 제외로 체크한 보스에 쓴 시간만큼은 지역 격추 점수(제외분)를 총점수·남은 점수에서 모두 뺀다.
+  // 지역 격추 제외로 체크한 보스에 쓴 시간만큼은 지역 격추 점수(제외분)를 총점수에서 뺀다. (총점수 − 남은 점수 = 실제 낸 점수)
   const excluded = Object.entries(memberTimes).reduce((sum, [key, item]) => sum + (factor - bossFactor(member, key, center)) * (number(item.min) * 60 + number(item.sec)), 0);
   const totalScore = Math.max(0, Math.round(factor * total - excluded));
-  const remainScore = Math.max(0, Math.round(factor * Math.max(0, total - used) - excluded));
+  const remainScore = Math.round(factor * Math.max(0, total - used)); // 남은 시간 × 격추점. 제외분은 이미 쓴 시간에서 빠졌으므로 여기서 또 빼지 않는다(빼면 남은 시간이 있어도 0이 됨).
   return { total, used, remain: Math.max(0, total - used), currentSeconds, currentScore: Math.round(bossFactor(member, boss, center) * currentSeconds), totalScore, remainScore };
 }
 
