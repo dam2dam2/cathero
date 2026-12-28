@@ -367,3 +367,8 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .boss-choice.boss-add { border-style: dashed; color: #2f6b45; background: #fff; font-weight: 700; }
 .boss-choice.boss-add:hover:not(:disabled) { background: #eaf3ee; }
 .boss-choice.boss-add:disabled { opacity: .45; cursor: not-allowed; }
+
+/* 정렬·순서 변경 아이콘 버튼: 사각 테두리·배경 없이 주변 글자처럼 보이게 */
+.icon-sort, .mini-button.icon-sort, .boss-swap.icon-sort { border: 0; background: transparent; box-shadow: none; padding: 0 3px; width: auto; min-width: 0; height: auto; color: #8a9a90; font-size: 12px; line-height: 1; cursor: pointer; border-radius: 3px; }
+.icon-sort:hover:not(:disabled), .mini-button.icon-sort:hover:not(:disabled), .boss-swap.icon-sort:hover:not(:disabled) { background: transparent; color: #2f6b45; }
+.icon-sort.active, .mini-button.icon-sort.active { background: transparent; color: #1f6b3d; font-weight: 800; }
