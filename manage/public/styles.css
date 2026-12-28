@@ -372,3 +372,8 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .icon-sort, .mini-button.icon-sort, .boss-swap.icon-sort { border: 0; background: transparent; box-shadow: none; padding: 0 3px; width: auto; min-width: 0; height: auto; color: #8a9a90; font-size: 12px; line-height: 1; cursor: pointer; border-radius: 3px; }
 .icon-sort:hover:not(:disabled), .mini-button.icon-sort:hover:not(:disabled), .boss-swap.icon-sort:hover:not(:disabled) { background: transparent; color: #2f6b45; }
 .icon-sort.active, .mini-button.icon-sort.active { background: transparent; color: #1f6b3d; font-weight: 800; }
+
+/* 요약표 길드 줄: 칸을 눌러 길드원 정렬 */
+.rival-guild-row td.sortable-cell { cursor: pointer; user-select: none; }
+.rival-guild-row td.sortable-cell:hover { background: #eaf3ee; }
+.sort-mark { color: #1f6b3d; font-size: 11px; font-weight: 800; margin-left: 3px; }
