@@ -852,8 +852,10 @@ function updateKillsOutputs() {
 /* ---------- 타길드 격전지 기록 ---------- */
 const rivalFolded = (guild, gi, scope) => Boolean(state.rivalFolded[`${scope}:${guild.id || `i${gi}`}`]);
 const rivalFoldButton = (guild, gi, scope) => `<button type="button" class="fold-button" data-action="toggle-rival-fold" data-scope="${scope}" data-key="${guild.id || `i${gi}`}" aria-expanded="${!rivalFolded(guild, gi, scope)}" title="접기/펼치기">${rivalFolded(guild, gi, scope) ? "▸" : "▾"}</button>`;
+// 지금 화면의 타길드 기록 데이터: 이전 기록을 열람 중이면 그 기록(payload), 아니면 작성 중인 입력.
+const rivalData = () => getSnapshot("rivals", state.historySelection.rivals)?.payload || state.rivalDraft;
 const newRivalMember = () => ({ id: makeId(), name: "", scores: {} });
-const newRivalGuild = () => ({ id: makeId(), name: "", members: [newRivalMember()] });
+const newRivalGuild = () => ({ id: makeId(), name: "", estimateApplied: false, members: [newRivalMember()] });
 const rivalScore = (member, boss) => number(member.scores?.[boss]);
 const rivalGuildBoss = (guild, boss) => guild.members.reduce((sum, member) => sum + rivalScore(member, boss), 0);
 // 길드마다 보스 수가 다를 수 있다(기본 10, 최대 20). 계산은 B1~B20 전체를 훑고, 표시는 길드별 보스 수(guild.bossCount)만큼 보여준다.
@@ -994,8 +996,22 @@ function rivalSummaryPick(member, data) {
   const pick = options.find(option => option.key === member.summaryPick) || options[0];
   return { ...pick, kill: pick.key === "manual" ? String(Number(member.manualKill)) : killPoint(pick.wave), total: rivalTotalScore(pick.wave, member) };
 }
-const rivalKillText = (member, data) => rivalSummaryPick(member, data)?.kill || "";
-const rivalTotalValue = (member, data) => rivalSummaryPick(member, data)?.total || 0;
+// 요약표의 격추점·예상 총점은 길드별 '적용하기'를 눌렀을 때만 보인다(적용 시점의 값을 길드원(member.applied)에 저장).
+// 이 기능 이전에 저장된 옛 기록(적용 정보 없음)도 적용하기 전까지는 표시하지 않는다.
+const rivalShownPick = (member, data) => {
+  const guild = rivalGuildOf(member, data);
+  return guild?.estimateApplied ? (member.applied || null) : null;
+};
+function applyRivalEstimate(guild, data) {
+  guild.members.forEach(member => { const pick = rivalSummaryPick(member, data); member.applied = pick ? { kill: pick.kill, total: pick.total } : null; });
+  guild.estimateApplied = true;
+}
+function clearRivalEstimate(guild) {
+  guild.members.forEach(member => { delete member.applied; });
+  guild.estimateApplied = false;
+}
+const rivalKillText = (member, data) => rivalShownPick(member, data)?.kill || "";
+const rivalTotalValue = (member, data) => rivalShownPick(member, data)?.total || 0;
 const rivalTotalText = (member, data) => { const total = rivalTotalValue(member, data); return total ? formatNumber(total) : ""; };
 const rivalGuildTotalText = (guild, data) => { const total = guild.members.reduce((sum, member) => sum + rivalTotalValue(member, data), 0); return total ? formatNumber(total) : "-"; };
 const rivalPickSelect = (member, data, gi, mi, disabled) => {
@@ -1014,10 +1030,10 @@ function rivalEstimatePanel(guilds, data, selected) {
   const dis = selected ? "disabled" : "";
   return `<section class="panel" style="margin-bottom:14px"><div class="panel-header"><h2 class="nowrap-title" style="display:flex;align-items:center;gap:6px">${rivalFoldButton({ id: "estimate" }, 0, "e")}격추점 예상</h2></div>
     ${rivalFolded({ id: "estimate" }, 0, "e") ? "" : `<div class="panel-body"><p class="muted" style="margin:0 0 4px">${data.silver ? "은격: 길드마다 보스가 달라서 보스 지역·레벨은 각 길드 입력표 머리글에서 길드별로 지정합니다." : "보스 지역·레벨은 보스별 길드 점수 요약표 머리글에서 지정합니다."}</p></div>
-    ${guilds.map((guild, gi) => `<div class="table-wrap"><table class="record-table"><thead><tr><th>${rivalFoldButton(guild, gi, "e")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}</th>${RIVAL_REGIONS.map(r => `<th>${r}</th>`).join("")}<th>초</th><th>추가점수 지정</th><th>격추점 직접 입력</th><th>요약표 표시</th></tr></thead><tbody>
-      ${rivalFolded(guild, gi, "e") ? "" : guild.members.map((member, mi) => `<tr><td class="name-cell">${escapeHtml(member.name || "(닉네임 없음)")}</td>${RIVAL_REGIONS.map((r, ri) => { const cell = rivalEstimateCell(member, r, data); return `<td class="score-cell" data-ro="est:${gi}:${mi}:${ri}" title="${escapeHtml(cell.title)}">${rivalEstimateHtml(cell, gi, mi, ri, selected)}</td>`; }).join("")}<td><select class="sec-input" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-seconds="1" ${dis} aria-label="초">${RIVAL_SECONDS.map(sec => `<option value="${sec}" ${rivalSeconds(member) === sec ? "selected" : ""}>${sec}</option>`).join("")}</select></td><td><input type="text" class="extra-input" value="${escapeHtml(member.extraText || "")}" placeholder="예: 2:5500, 3:0" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-extra="1" ${dis} aria-label="추가점수 지정"></td><td><input type="number" class="sec-input" min="0" step="0.1" value="${escapeHtml(member.manualKill ?? "")}" placeholder="예: 119.7" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-manualkill="1" ${dis} aria-label="격추점 직접 입력"></td><td class="pick-cell" data-ro="sp:${gi}:${mi}">${rivalPickSelect(member, data, gi, mi, selected)}</td></tr>`).join("")}
+    ${guilds.map((guild, gi) => `<div class="table-wrap"><table class="record-table"><thead><tr><th>${rivalFoldButton(guild, gi, "e")}${escapeHtml(guild.name || `길드 ${gi + 1}`)}${` <button class="button button-primary button-small" type="button" data-action="apply-rival-estimate" data-guild="${gi}" title="이 길드의 현재 설정(요약표 표시 선택값)을 보스별 길드 점수 요약표 닉네임 아래에 표시합니다${selected ? " (이전 기록에 저장됩니다)" : ""}">적용하기</button>${guild.estimateApplied ? ` <button class="button button-secondary button-small" type="button" data-action="clear-rival-estimate" data-guild="${gi}" title="요약표에서 이 길드의 격추점 표시를 지웁니다">해제</button><span class="chip">적용됨</span>` : ""}`}</th>${RIVAL_REGIONS.map(r => `<th>${r}</th>`).join("")}<th>초</th><th>추가점수 지정</th><th>격추점 직접 입력</th><th>요약표 표시</th></tr></thead><tbody>
+      ${rivalFolded(guild, gi, "e") ? "" : guild.members.map((member, mi) => `<tr><td class="name-cell">${escapeHtml(member.name || "(닉네임 없음)")}</td>${RIVAL_REGIONS.map((r, ri) => { const cell = rivalEstimateCell(member, r, data); return `<td class="score-cell" data-ro="est:${gi}:${mi}:${ri}" title="${escapeHtml(cell.title)}">${rivalEstimateHtml(cell, gi, mi, ri, false)}</td>`; }).join("")}<td><select class="sec-input" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-seconds="1" aria-label="초">${RIVAL_SECONDS.map(sec => `<option value="${sec}" ${rivalSeconds(member) === sec ? "selected" : ""}>${sec}</option>`).join("")}</select></td><td><input type="text" class="extra-input" value="${escapeHtml(member.extraText || "")}" placeholder="예: 2:5500, 3:0" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-extra="1" aria-label="추가점수 지정"></td><td><input type="number" class="sec-input" min="0" step="0.1" value="${escapeHtml(member.manualKill ?? "")}" placeholder="예: 119.7" data-rival-guild="${gi}" data-rival-member="${mi}" data-rival-manualkill="1" aria-label="격추점 직접 입력"></td><td class="pick-cell" data-ro="sp:${gi}:${mi}">${rivalPickSelect(member, data, gi, mi, false)}</td></tr>`).join("")}
       </tbody></table></div>`).join("")}
-    <p class="muted" style="margin:8px 14px 12px">추가점수가 하나로 정해지면 이 칸에 자동으로 입력됩니다. 모두 같으면 숫자 하나만 입력됩니다. 직접 "보스번호:점수"(쉼표로 구분, 숫자 하나면 모든 보스 공통)로 고치면 그 값으로 격추점을 다시 계산합니다. 지정하지 않은 보스는 0~7000(500 단위) 중에서 찾습니다. 요약표에는 길드원마다 "요약표 표시"에서 고른 격추점 하나가 보이며, 직접 입력한 격추점도 고를 수 있습니다.</p>`}</section>`;
+    <p class="muted" style="margin:8px 14px 12px">추가점수가 하나로 정해지면 이 칸에 자동으로 입력됩니다. 모두 같으면 숫자 하나만 입력됩니다. 직접 "보스번호:점수"(쉼표로 구분, 숫자 하나면 모든 보스 공통)로 고치면 그 값으로 격추점을 다시 계산합니다. 지정하지 않은 보스는 0~7000(500 단위) 중에서 찾습니다. 길드원마다 "요약표 표시"에서 격추점 하나(직접 입력한 격추점도 가능)를 고른 뒤 길드의 "적용하기"를 누르면 그 값이 보스별 길드 점수 요약표의 닉네임 아래와 예상총점에 표시됩니다. 적용하지 않은 길드는 요약표에 표시되지 않고, 설정을 바꾼 뒤에는 다시 적용해야 반영됩니다.</p>`}</section>`;
 }
 
 function ensureRivalDraft() {
@@ -1067,9 +1083,9 @@ function refreshRivalBossInfo(boss) {
 
 function renderRivals() {
   ensureRivalDraft();
-  syncAllRivalAutoExtras(state.rivalDraft);
   const selected = getSnapshot("rivals", state.historySelection.rivals);
   const data = selected ? selected.payload : state.rivalDraft;
+  syncAllRivalAutoExtras(data);
   const guilds = data.guilds || [];
   const dis = selected ? "disabled" : "";
   const bossInfoOf = boss => escapeHtml(rivalBossInfo(data.bossRegions?.[boss], data.bossLevels?.[boss], data.bossNames?.[boss]));
@@ -1382,8 +1398,8 @@ async function runRivalOcr() {
 }
 
 function updateRivalOutputs() {
-  const guilds = state.rivalDraft.guilds;
-  syncAllRivalAutoExtras(state.rivalDraft);
+  const guilds = rivalData().guilds;
+  syncAllRivalAutoExtras(rivalData());
   pageContent.querySelectorAll("[data-rival-extra]").forEach(input => {
     const member = guilds[Number(input.dataset.rivalGuild)]?.members[Number(input.dataset.rivalMember)];
     if (member && input !== document.activeElement) input.value = member.extraText || "";
@@ -1395,13 +1411,13 @@ function updateRivalOutputs() {
     if (type === "gb") el.textContent = formatNumber(rivalGuildBoss(guild, Number(extra)));
     if (type === "gt") el.textContent = formatNumber(rivalGuildTotal(guild));
     if (type === "ms") { const value = rivalScore(guild.members[Number(extra)], Number(boss)); el.textContent = value ? formatNumber(value) : "-"; }
-    if (type === "mn" && guild.members[Number(extra)]) el.innerHTML = rivalNameHtml(guild.members[Number(extra)], state.rivalDraft);
-    if (type === "gx") el.innerHTML = `<strong>${escapeHtml(rivalGuildTotalText(guild, state.rivalDraft))}</strong>`;
-    if (type === "sp" && guild.members[Number(extra)] && !el.contains(document.activeElement)) el.innerHTML = rivalPickSelect(guild.members[Number(extra)], state.rivalDraft, Number(gi), Number(extra), false);
-    if (type === "mx" && guild.members[Number(extra)]) el.textContent = rivalTotalText(guild.members[Number(extra)], state.rivalDraft) || "-";
+    if (type === "mn" && guild.members[Number(extra)]) el.innerHTML = rivalNameHtml(guild.members[Number(extra)], rivalData());
+    if (type === "gx") el.innerHTML = `<strong>${escapeHtml(rivalGuildTotalText(guild, rivalData()))}</strong>`;
+    if (type === "sp" && guild.members[Number(extra)] && !el.contains(document.activeElement)) el.innerHTML = rivalPickSelect(guild.members[Number(extra)], rivalData(), Number(gi), Number(extra), false);
+    if (type === "mx" && guild.members[Number(extra)]) el.textContent = rivalTotalText(guild.members[Number(extra)], rivalData()) || "-";
     if (type === "mt") el.textContent = formatNumber(rivalMemberTotal(guild.members[Number(extra)]));
     if (type === "est" && guild.members[Number(extra)]) {
-      const cell = rivalEstimateCell(guild.members[Number(extra)], RIVAL_REGIONS[Number(boss)], state.rivalDraft);
+      const cell = rivalEstimateCell(guild.members[Number(extra)], RIVAL_REGIONS[Number(boss)], rivalData());
       el.innerHTML = rivalEstimateHtml(cell, Number(gi), Number(extra), Number(boss), false); el.title = cell.title;
     }
   });
@@ -2035,6 +2051,19 @@ document.addEventListener("click", async event => {
     }
     if (action === "add-rival-guild") { state.rivalDraft.guilds.push(newRivalGuild()); renderRivals(); }
     if (action === "remove-rival-guild") { state.rivalDraft.guilds.splice(Number(button.dataset.guild), 1); renderRivals(); }
+    if (action === "apply-rival-estimate" || action === "clear-rival-estimate") {
+      const snapshot = getSnapshot("rivals", state.historySelection.rivals);
+      const data = rivalData(), guild = data.guilds[Number(button.dataset.guild)];
+      if (!guild) return;
+      if (action === "apply-rival-estimate") { syncAllRivalAutoExtras(data); applyRivalEstimate(guild, data); } else clearRivalEstimate(guild);
+      if (snapshot) { // 이전 기록은 서버에 바로 저장한다.
+        await api(`/api/manager/snapshots/${snapshot.id}?kind=rivals`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ payload: data }) });
+        await loadSnapshots("rivals");
+      }
+      renderRivals();
+      showToast(action === "apply-rival-estimate" ? (snapshot ? "격추점 예상을 요약표에 적용하고 기록에 저장했습니다." : "격추점 예상을 요약표에 적용했습니다.") : (snapshot ? "요약표의 격추점 표시를 해제하고 기록에 저장했습니다." : "요약표의 격추점 표시를 해제했습니다."));
+      return;
+    }
     if (action === "sort-rival-members") {
       const guild = state.rivalDraft.guilds[Number(button.dataset.guild)];
       if (!guild) return;
@@ -2280,7 +2309,7 @@ document.addEventListener("input", event => {
     refreshRivalBossInfo(boss);
   }
   if (target.dataset.rivalGuild !== undefined) {
-    const guild = state.rivalDraft.guilds[Number(target.dataset.rivalGuild)];
+    const guild = rivalData().guilds[Number(target.dataset.rivalGuild)];
     if (guild && target.dataset.rivalMember === undefined) guild[target.dataset.rivalProp] = target.value;
     if (guild && target.dataset.rivalMember !== undefined) {
       const member = guild.members[Number(target.dataset.rivalMember)];
