@@ -377,3 +377,12 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .rival-guild-row td.sortable-cell { cursor: pointer; user-select: none; }
 .rival-guild-row td.sortable-cell:hover { background: #eaf3ee; }
 .sort-mark { color: #1f6b3d; font-size: 11px; font-weight: 800; margin-left: 3px; }
+
+/* 일격 분배표: 열 간격을 줄이고 글자를 키워 한눈에 보이게 */
+.strike-table { font-size: 16px; }
+.strike-table th, .strike-table td { padding: 6px 7px; }
+.strike-table th { font-size: 15px; }
+.strike-table td.name-cell { font-weight: 700; }
+.strike-table .score-cell { font-size: 17px; font-weight: 700; }
+.strike-table .mark-cell { font-size: 20px; font-weight: 800; }
+.strike-table .tier-input { width: 58px; font-size: 15px; margin-left: 2px; }
