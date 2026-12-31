@@ -68,7 +68,8 @@ function render() {
       <td class="left"><div class="pkg-goods">${goods(step.items, step.count) || "-"}</div>
         ${step.bonus.length ? `<div class="pkg-bonus"><span>보너스</span><div class="pkg-goods">${goods(step.bonus)}</div></div>` : ""}
         <div class="pkg-name">${step.name ? `${esc(step.name)} · ` : ""}${fmt(step.price, 2)} ${unit} × ${fmt(step.count, 2)} = ${fmt(step.cost, 2)} ${unit}</div>
-        ${step.unknown.length ? `<div class="pkg-note warn">기준 가치를 몰라 계산하지 못했습니다: ${step.unknown.map(esc).join(", ")}</div>` : ""}</td>
+        ${step.unknown.length ? `<div class="pkg-note warn">${step.baseEfficiency != null ? "보너스 포함 효율은" : "효율은"} 가치를 모르는 아이템 때문에 계산하지 못했습니다: ${step.unknown.map(esc).join(", ")}</div>` : ""}</td>
+      <td class="eff base">${step.baseEfficiency != null ? `<b>${step.baseEfficiency.toFixed(2)}</b><small class="${step.baseEfficiency >= 1 ? "good" : "bad"}">${percent(step.baseEfficiency)}</small>` : "-"}</td>
       <td class="eff">${step.efficiency != null ? `<b>${step.efficiency.toFixed(2)}</b><small class="${step.efficiency >= 1 ? "good" : "bad"}">${percent(step.efficiency)}</small>` : "-"}</td>
       <td>${fmt(step.cumCost, 2)} ${unit}</td>
       <td class="eff">${step.cumEfficiency != null ? `<b>${step.cumEfficiency.toFixed(2)}</b><small class="${step.cumEfficiency >= 1 ? "good" : "bad"}">${percent(step.cumEfficiency)}</small>${step.index === stepup.bestIndex && stepup.steps.length > 1 ? ` <span class="pkg-badge">최고</span>` : ""}` : "-"}</td>
@@ -81,7 +82,7 @@ function render() {
         ${total ? `<span>전체(${stepup.steps.length}단계) 효율 <b>${total.cumEfficiency.toFixed(2)}</b> <small class="${total.cumEfficiency >= 1 ? "good" : "bad"}">${percent(total.cumEfficiency)}</small></span><span>총 비용 <b>${fmt(total.cumCost, 2)} ${unit}</b></span>` : `<span>전체 효율을 계산할 수 없습니다 (가치를 모르는 아이템이 있습니다)</span>`}
         ${bestStep && stepup.steps.length > 1 ? `<span>가장 효율적인 지점 <b>${bestStep.index}단계까지</b> (누적 ${bestStep.cumEfficiency.toFixed(2)})</span>` : ""}
       </div>
-      <div class="table-wrap"><table class="pkg-table"><thead><tr><th>단계</th><th class="left">받는 것 (구매 횟수 반영)</th><th>구간 효율</th><th>누적 비용</th><th>누적 효율</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="table-wrap"><table class="pkg-table"><thead><tr><th>단계</th><th class="left">받는 것 (구매 횟수 반영)</th><th title="보너스를 빼고 패키지 1개만 샀을 때">패키지 1개만<br>(보너스 제외)</th><th>구간 효율<br>(보너스 포함)</th><th>누적 비용</th><th>누적 효율</th></tr></thead><tbody>${rows}</tbody></table></div>
     </details>`;
   }).join("");
 

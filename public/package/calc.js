@@ -154,6 +154,11 @@ export function analyze(data, selected = []) {
       const itemsValue = unknown.length ? null : items.filter(item => !currency.has(item.name)).reduce((sum, item) => sum + worth(item) * count, 0);
       const bonusValue = unknown.length ? null : bonus.reduce((sum, item) => sum + worth(item), 0);
       const value = unknown.length ? null : itemsValue + bonusValue;
+      // 패키지 1개만 샀을 때(보너스 제외)의 효율: 보너스 가치를 몰라도 구성 아이템의 가치만 알면 계산한다.
+      const goodsOnly = items.filter(item => !currency.has(item.name));
+      const baseUnknown = items.some(item => valueOf(item.name) === undefined);
+      const baseNet = price - items.filter(item => currency.has(item.name)).reduce((sum, item) => sum + worth(item), 0);
+      const baseEfficiency = !baseUnknown && goodsOnly.length && baseNet > 0 ? goodsOnly.reduce((sum, item) => sum + worth(item), 0) / baseNet : null;
       if (unknown.length || netCost <= 0) cumBroken = true;
       cumCost += cost; cumNet += netCost;
       const received = new Map();
@@ -166,7 +171,7 @@ export function analyze(data, selected = []) {
       }
       return {
         index: index + 1, name: String(step?.name ?? "").trim(), count, price, cost, coinCost, netCost, items, bonus, unknown,
-        itemsValue, bonusValue, value,
+        itemsValue, bonusValue, value, baseEfficiency,
         efficiency: value != null && netCost > 0 ? value / netCost : null,
         cumCost, cumNet,
         cumEfficiency: cumBroken ? null : cumValue / cumNet,
