@@ -399,3 +399,6 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 @media (max-width: 640px) { .pkg-card-head { grid-template-columns: 1fr 1fr; } .pkg-card-actions { grid-column: 1 / -1; } }
 .pkg-coins { display: grid; gap: 8px; justify-items: start; }
 .pkg-coin-row { display: grid; grid-template-columns: minmax(140px, 240px) auto 110px auto auto; align-items: center; gap: 8px; }
+.pkg-list-items { white-space: normal !important; color: #4a5a52; }
+.pkg-list-actions { white-space: nowrap; text-align: right !important; }
+.pkg-list-actions .button { margin-left: 4px; }
