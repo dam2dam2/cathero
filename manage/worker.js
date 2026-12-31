@@ -29,6 +29,42 @@ async function ensureDraftsTable(env) {
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
 }
 
+// 패키지 효율: 공개 사이트(cathero-bbo)가 같은 D1에서 읽는다. 여기서 입력·저장한다.
+async function ensurePackageTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS package_config (
+    id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+}
+
+// 입력값을 검사하면서 저장 형태로 정리한다. 올바르지 않으면 null.
+function cleanPackages(body) {
+  if (!body || !Array.isArray(body.packages) || body.packages.length > 200) return null;
+  const text = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
+  const packages = [];
+  for (const pack of body.packages) {
+    if (!pack || !Array.isArray(pack.items) || pack.items.length > 50) return null;
+    const price = Number(pack.price);
+    if (!Number.isFinite(price) || price < 0) return null;
+    const items = [];
+    for (const item of pack.items) {
+      const qty = Number(item?.qty);
+      if (!Number.isFinite(qty) || qty < 0) return null;
+      items.push({ name: text(item?.name, 80), qty });
+    }
+    packages.push({ id: text(pack.id, 80) || crypto.randomUUID(), name: text(pack.name, 80), price, items });
+  }
+  const itemValues = {};
+  const values = body.itemValues && typeof body.itemValues === "object" ? Object.entries(body.itemValues) : [];
+  if (values.length > 500) return null;
+  for (const [name, value] of values) {
+    const key = text(name, 80), num = Number(value);
+    if (!key || value === "" || value === null) continue;
+    if (!Number.isFinite(num) || num < 0) return null;
+    itemValues[key] = num;
+  }
+  return { unit: text(body.unit, 10), packages, itemValues };
+}
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: jsonHeaders });
 }
@@ -125,6 +161,28 @@ async function handleManagerApi(request, env, url) {
       RETURNING updated_at
     `).bind(body.kind, JSON.stringify(body.payload)).first();
     return jsonResponse({ saved: true, updatedAt: saved?.updated_at });
+  }
+
+  if (url.pathname === "/api/manager/packages" && request.method === "GET") {
+    await ensurePackageTable(env);
+    const row = await env.DB.prepare("SELECT payload, updated_at FROM package_config WHERE id = 1").first();
+    return jsonResponse(row
+      ? { ...JSON.parse(row.payload), updatedAt: row.updated_at }
+      : { unit: "", packages: [], itemValues: {}, updatedAt: null });
+  }
+
+  if (url.pathname === "/api/manager/packages" && request.method === "PUT") {
+    let body;
+    try { body = await request.json(); } catch { return jsonResponse({ error: "요청 JSON이 올바르지 않습니다." }, 400); }
+    const data = cleanPackages(body);
+    if (!data || JSON.stringify(data).length > 400000) return jsonResponse({ error: "패키지 내용을 확인해 주세요." }, 400);
+    await ensurePackageTable(env);
+    const saved = await env.DB.prepare(`
+      INSERT INTO package_config (id, payload, updated_at) VALUES (1, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = CURRENT_TIMESTAMP
+      RETURNING updated_at
+    `).bind(JSON.stringify(data)).first();
+    return jsonResponse({ saved: true, updatedAt: saved?.updated_at, ...data });
   }
 
   if (url.pathname === "/api/manager/guild-members" && request.method === "GET") {

@@ -21,3 +21,8 @@ CREATE TABLE IF NOT EXISTS manager_snapshots (
 
 CREATE INDEX IF NOT EXISTS manager_snapshots_kind_date
   ON manager_snapshots (kind, record_date DESC, id DESC);
+CREATE TABLE IF NOT EXISTS package_config (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  payload TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

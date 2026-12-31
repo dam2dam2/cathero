@@ -84,9 +84,31 @@ async function handleApi(request, env) {
   return jsonResponse({ error: "지원하지 않는 요청입니다." }, 405);
 }
 
+// 패키지 효율 데이터(관리 사이트에서 입력, 여기서는 읽기만 한다)
+async function handlePackages(request, env) {
+  if (request.method !== "GET") return jsonResponse({ error: "지원하지 않는 요청입니다." }, 405);
+  if (!env.DB) return jsonResponse({ error: "D1 데이터베이스가 연결되지 않았습니다." }, 503);
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS package_config (
+    id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+  const row = await env.DB.prepare("SELECT payload, updated_at FROM package_config WHERE id = 1").first();
+  return jsonResponse(row
+    ? { ...JSON.parse(row.payload), updatedAt: row.updated_at }
+    : { unit: "", packages: [], itemValues: {}, updatedAt: null });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    if (url.pathname === "/api/packages") {
+      try {
+        return await handlePackages(request, env);
+      } catch (error) {
+        console.error("Packages API error", error);
+        return jsonResponse({ error: "저장소에 연결하지 못했습니다." }, 500);
+      }
+    }
 
     if (url.pathname === "/api/guild") {
       try {

@@ -4,6 +4,7 @@ const pages = {
   kills: ["GUILD LOG", "격추 기록", "길드원별 격추 수를 날짜별로 남기고 변화를 확인합니다."],
   rewards: ["EVENTS", "이벤트 보상 분배", "이벤트별 총 보상과 길드원별 분배 항목·수량을 각각 기록합니다."],
   lottery: ["BOSS REWARDS", "보스 통합추첨기", "추첨권 가중 추첨을 진행하고 남은 보상을 나눕니다."],
+  packages: ["PACKAGES", "패키지 효율", "게임 내 아이템 패키지의 아이템·수량·가격을 입력하면 어떤 패키지가 이득인지, 아이템이 개당 얼마인지 계산합니다. 저장하면 공개 사이트(/package/)에 바로 반영됩니다."],
   rivals: ["RIVAL GUILDS", "타길드 격전지 기록", "균격에서 만난 길드와 길드원(닉네임)을 추가하고 보스별 점수를 기록해 길드별로 요약합니다."]
 };
 const snapshotKinds = ["strategy", "attendance", "kills", "rewards", "lottery", "rivals"];
@@ -35,7 +36,7 @@ function loadStrategySort() {
 }
 const state = {
   page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyBossCount: 10, strategyCenter: [], rivalSumSort: null, strategyView: null, strategySort: loadStrategySort(),
-  basicInfoOpen: false,
+  basicInfoOpen: false, pkg: { unit: "", packages: [], itemValues: {}, updatedAt: "", dirty: false, saving: false, previewKey: 0 },
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
   historySelection: {}, drafts: { attendance: {}, kills: {} },
@@ -193,6 +194,10 @@ function applyRoute() {
   if (!pages[page]) { writeRoute(); return render(); }
   state.page = page;
   state.strategyView = null;
+  if (page === "packages") {
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.toggle("active", button.dataset.page === page));
+    return render();
+  }
   if (page === "strategy") {
     const snapshot = sel && getSnapshot("strategy", sel);
     if (snapshot) { state.strategyView = snapshot; state.strategyBoss = snapshot.payload.boss || 1; }
@@ -216,6 +221,7 @@ async function initialize() {
     }
     await Promise.all(snapshotKinds.map(loadSnapshots));
     await Promise.all(["strategy", ...draftKinds].map(kind => loadDraftFor(kind)));
+    try { applyPackageData(await api("/api/manager/packages")); } catch { /* 패키지 데이터 없음 */ }
     try { const saved = (await api("/api/manager/drafts?kind=rewardPlans"))?.payload; state.rewardPlans = saved?.plans || {}; state.rewardMemos = saved?.memos || {}; } catch { state.rewardPlans = {}; state.rewardMemos = {}; }
     document.querySelector("#connection-status").textContent = "D1 연결됨";
     applyRoute();
@@ -248,6 +254,7 @@ function render() {
   if (state.page === "rewards") renderRewards();
   if (state.page === "lottery") renderLottery();
   if (state.page === "rivals") renderRivals();
+  if (state.page === "packages") renderPackages();
 }
 
 function snapshotHistory(kind, list) {
@@ -1849,6 +1856,137 @@ function divideLeftovers() {
   showToast("잔여 보상을 추첨권 보유자에게 균등 분배했습니다.");
 }
 
+// ── 패키지 효율 (입력은 여기서, 계산·표시는 공개 사이트 /package/) ──
+const PUBLIC_PACKAGE_URL = "https://cathero-bbo.dami3db0.workers.dev/package/";
+function applyPackageData(data) {
+  const pkg = state.pkg;
+  pkg.unit = String(data?.unit || "");
+  pkg.packages = (data?.packages || []).map(pack => ({
+    id: pack.id || makeId(), name: pack.name || "", price: pack.price ?? "",
+    items: (pack.items || []).map(item => ({ name: item.name || "", qty: item.qty ?? "" }))
+  }));
+  pkg.itemValues = { ...(data?.itemValues || {}) };
+  pkg.updatedAt = data?.updatedAt || "";
+  pkg.dirty = false;
+}
+function packageItemNames() {
+  const names = new Set();
+  state.pkg.packages.forEach(pack => pack.items.forEach(item => { const name = item.name.trim(); if (name) names.add(name); }));
+  return [...names];
+}
+function packageValuesHtml() {
+  const names = packageItemNames();
+  if (!names.length) return `<div class="empty-state">패키지에 아이템을 입력하면 여기에 나타납니다.</div>`;
+  return `<div class="pkg-values">${names.map(name => `<label class="field-label"><span>${escapeHtml(name)}</span>
+    <input type="number" step="any" min="0" data-pkg-value="${escapeHtml(name)}" value="${escapeHtml(state.pkg.itemValues[name] ?? "")}" placeholder="자동 계산"></label>`).join("")}</div>`;
+}
+function packageStatusText() {
+  const pkg = state.pkg;
+  if (pkg.saving) return "저장 중...";
+  if (pkg.dirty) return "저장하지 않은 변경이 있습니다.";
+  return pkg.updatedAt ? `저장됨 · ${formatKst(pkg.updatedAt)}` : "아직 저장된 내용이 없습니다.";
+}
+function renderPackages() {
+  const pkg = state.pkg;
+  pageContent.innerHTML = `
+    <section class="panel"><div class="panel-body">
+      <div class="toolbar"><div class="toolbar-left">
+        <label class="field-label pkg-unit">가격 단위<input type="text" maxlength="10" data-pkg-unit value="${escapeHtml(pkg.unit)}" placeholder="원, 다이아 등"></label>
+        <button class="button button-secondary" data-action="add-package" type="button">+ 패키지 추가</button>
+      </div><div class="toolbar-right">
+        <span class="muted" id="pkg-status">${packageStatusText()}</span>
+        <a class="button button-secondary" href="${PUBLIC_PACKAGE_URL}" target="_blank" rel="noopener">공개 페이지 열기 ↗</a>
+        <button class="button button-primary" data-action="save-packages" type="button" ${pkg.saving ? "disabled" : ""}>저장</button>
+      </div></div>
+      <p class="muted pkg-help">패키지마다 가격과 들어 있는 아이템·수량을 입력하세요. 같은 이름의 아이템끼리 비교합니다. 저장해야 공개 사이트에 반영됩니다.</p>
+    </div></section>
+    <datalist id="pkg-item-names">${packageItemNames().map(name => `<option value="${escapeHtml(name)}"></option>`).join("")}</datalist>
+    ${pkg.packages.length ? pkg.packages.map((pack, pi) => `
+    <section class="panel pkg-card" style="margin-top:12px"><div class="panel-body">
+      <div class="pkg-card-head">
+        <label class="field-label">패키지 이름<input type="text" maxlength="80" data-pkg-field="name" data-pi="${pi}" value="${escapeHtml(pack.name)}" placeholder="예: 성장 패키지"></label>
+        <label class="field-label">가격<input type="number" step="any" min="0" data-pkg-field="price" data-pi="${pi}" value="${escapeHtml(pack.price)}"></label>
+        <div class="pkg-card-actions">
+          <button class="button button-secondary button-small" data-action="copy-package" data-pi="${pi}" type="button">복제</button>
+          <button class="button button-danger button-small" data-action="remove-package" data-pi="${pi}" type="button">삭제</button>
+        </div>
+      </div>
+      <div class="pkg-items">${pack.items.map((item, ii) => `
+        <div class="pkg-item-row">
+          <input type="text" list="pkg-item-names" maxlength="80" data-pkg-item="name" data-pi="${pi}" data-ii="${ii}" value="${escapeHtml(item.name)}" placeholder="아이템 이름" aria-label="아이템 이름">
+          <span class="muted">×</span>
+          <input type="number" step="any" min="0" data-pkg-item="qty" data-pi="${pi}" data-ii="${ii}" value="${escapeHtml(item.qty)}" placeholder="수량" aria-label="수량">
+          <button class="button button-quiet button-small" data-action="remove-package-item" data-pi="${pi}" data-ii="${ii}" type="button" aria-label="아이템 삭제">✕</button>
+        </div>`).join("")}
+        <button class="button button-secondary button-small" data-action="add-package-item" data-pi="${pi}" type="button">+ 아이템 추가</button>
+      </div>
+    </div></section>`).join("") : `<div class="panel empty-state" style="margin-top:12px">패키지를 추가해 주세요.</div>`}
+    <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>아이템 기준 개당 가치 (선택)</h2><span class="muted">비워 두면 가장 싼 단가로 자동 계산합니다. 시세를 알면 직접 입력하세요.</span></div>
+      <div class="panel-body" id="pkg-values-box">${packageValuesHtml()}</div></section>
+    <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>계산 결과 미리보기</h2><span class="muted">저장한 내용이 공개 페이지에 보이는 모습입니다.</span></div>
+      <iframe class="pkg-preview" id="pkg-preview" title="공개 페이지 미리보기" src="${PUBLIC_PACKAGE_URL}?v=${pkg.previewKey}"></iframe></section>`;
+}
+function markPackagesDirty() {
+  state.pkg.dirty = true;
+  const status = document.querySelector("#pkg-status");
+  if (status) status.textContent = packageStatusText();
+}
+function refreshPackageNames() {
+  const list = document.querySelector("#pkg-item-names");
+  if (list) list.innerHTML = packageItemNames().map(name => `<option value="${escapeHtml(name)}"></option>`).join("");
+  const box = document.querySelector("#pkg-values-box");
+  if (box) box.innerHTML = packageValuesHtml();
+}
+async function savePackages() {
+  const pkg = state.pkg;
+  if (pkg.saving) return;
+  const names = new Set(packageItemNames());
+  const itemValues = {};
+  for (const [name, value] of Object.entries(pkg.itemValues)) if (names.has(name) && value !== "" && value != null) itemValues[name] = number(value);
+  pkg.saving = true;
+  const status = document.querySelector("#pkg-status");
+  if (status) status.textContent = packageStatusText();
+  try {
+    const saved = await api("/api/manager/packages", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ unit: pkg.unit, itemValues, packages: pkg.packages.map(pack => ({
+        id: pack.id, name: pack.name, price: number(pack.price),
+        items: pack.items.filter(item => item.name.trim() || number(item.qty)).map(item => ({ name: item.name, qty: number(item.qty) }))
+      })) })
+    });
+    pkg.itemValues = itemValues;
+    pkg.updatedAt = saved.updatedAt || pkg.updatedAt;
+    pkg.dirty = false;
+    pkg.previewKey += 1;
+    showToast("저장했습니다. 공개 페이지에 반영됩니다.");
+  } catch (error) {
+    showToast(`저장하지 못했습니다: ${error.message}`);
+  } finally {
+    pkg.saving = false;
+    if (state.page === "packages") {
+      const frame = document.querySelector("#pkg-preview");
+      if (frame && !pkg.dirty) frame.src = `${PUBLIC_PACKAGE_URL}?v=${pkg.previewKey}`;
+      if (document.querySelector("#pkg-status")) document.querySelector("#pkg-status").textContent = packageStatusText();
+      const saveButton = document.querySelector('[data-action="save-packages"]');
+      if (saveButton) saveButton.disabled = false;
+    }
+  }
+}
+pageContent.addEventListener("input", event => {
+  const target = event.target;
+  if (state.page !== "packages") return;
+  const pkg = state.pkg;
+  if (target.dataset.pkgUnit !== undefined) { pkg.unit = target.value; markPackagesDirty(); }
+  else if (target.dataset.pkgField) { const pack = pkg.packages[Number(target.dataset.pi)]; if (pack) { pack[target.dataset.pkgField] = target.value; markPackagesDirty(); } }
+  else if (target.dataset.pkgItem) { const item = pkg.packages[Number(target.dataset.pi)]?.items[Number(target.dataset.ii)]; if (item) { item[target.dataset.pkgItem] = target.value; markPackagesDirty(); } }
+  else if (target.dataset.pkgValue !== undefined) { pkg.itemValues[target.dataset.pkgValue] = target.value; markPackagesDirty(); }
+});
+// 아이템 이름을 다 입력(포커스 이동)한 뒤에 목록·기준 가치 칸을 갱신한다. 입력 중에 다시 그리면 커서가 사라진다.
+pageContent.addEventListener("change", event => {
+  if (state.page === "packages" && event.target.dataset.pkgItem === "name") refreshPackageNames();
+});
+window.addEventListener("beforeunload", event => { if (state.pkg.dirty) { event.preventDefault(); event.returnValue = ""; } });
+
 document.addEventListener("click", async event => {
   if (event.target.closest('[data-action="cancel-admin"]')) {
     document.querySelector("#admin-dialog").close("cancel");
@@ -1860,6 +1998,29 @@ document.addEventListener("click", async event => {
   if (!button) return;
   const action = button.dataset.action;
   try {
+    if (action === "add-package") {
+      state.pkg.packages.push({ id: makeId(), name: "", price: "", items: [{ name: "", qty: "" }] });
+      markPackagesDirty(); renderPackages(); return;
+    }
+    if (action === "copy-package") {
+      const source = state.pkg.packages[Number(button.dataset.pi)];
+      if (source) { state.pkg.packages.splice(Number(button.dataset.pi) + 1, 0, { ...structuredClone(source), id: makeId(), name: source.name ? `${source.name} (복사)` : "" }); markPackagesDirty(); renderPackages(); }
+      return;
+    }
+    if (action === "remove-package") {
+      const source = state.pkg.packages[Number(button.dataset.pi)];
+      if (source && window.confirm(`'${source.name || "(이름 없음)"}' 패키지를 삭제할까요?`)) { state.pkg.packages.splice(Number(button.dataset.pi), 1); markPackagesDirty(); renderPackages(); }
+      return;
+    }
+    if (action === "add-package-item") {
+      state.pkg.packages[Number(button.dataset.pi)]?.items.push({ name: "", qty: "" });
+      markPackagesDirty(); renderPackages(); return;
+    }
+    if (action === "remove-package-item") {
+      state.pkg.packages[Number(button.dataset.pi)]?.items.splice(Number(button.dataset.ii), 1);
+      markPackagesDirty(); renderPackages(); return;
+    }
+    if (action === "save-packages") { await savePackages(); return; }
     if (action === "copy-absent") {
       await copyText(absentSummaryText(state.strategyView));
       showToast("미참 결과를 복사했습니다.");

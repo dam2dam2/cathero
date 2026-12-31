@@ -386,3 +386,14 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .strike-table .score-cell { font-size: 17px; font-weight: 700; }
 .strike-table .mark-cell { font-size: 20px; font-weight: 800; }
 .strike-table .tier-input { width: 58px; font-size: 15px; margin-left: 2px; }
+
+/* 패키지 효율 입력 */
+.pkg-unit { width: 150px; }
+.pkg-help { margin: 10px 0 0; font-size: 12px; }
+.pkg-card-head { display: grid; grid-template-columns: minmax(160px, 1fr) 150px auto; align-items: end; gap: 10px; }
+.pkg-card-actions { display: flex; gap: 6px; padding-bottom: 2px; }
+.pkg-items { display: grid; gap: 6px; margin-top: 12px; justify-items: start; }
+.pkg-item-row { display: grid; grid-template-columns: minmax(140px, 260px) auto 110px auto; align-items: center; gap: 8px; }
+.pkg-values { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.pkg-preview { display: block; width: 100%; height: 640px; border: 0; border-radius: 0 0 8px 8px; background: var(--canvas); }
+@media (max-width: 640px) { .pkg-card-head { grid-template-columns: 1fr 1fr; } .pkg-card-actions { grid-column: 1 / -1; } }
