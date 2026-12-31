@@ -36,7 +36,7 @@ function loadStrategySort() {
 }
 const state = {
   page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyBossCount: 10, strategyCenter: [], rivalSumSort: null, strategyView: null, strategySort: loadStrategySort(),
-  basicInfoOpen: false, pkg: { unit: "", packages: [], itemValues: {}, currencies: [], exchanges: [], exchangePick: {}, updatedAt: "", dirty: false, saving: false, previewKey: 0, draft: null, editingId: null, showList: false, listSort: null, stepups: [], stepDraft: null, stepEditingId: null, showStepList: false },
+  basicInfoOpen: false, pkg: { unit: "", packages: [], itemValues: {}, currencies: [], exchanges: [], exchangePick: {}, hiddenItems: [], updatedAt: "", dirty: false, saving: false, previewKey: 0, draft: null, editingId: null, showList: false, listSort: null, stepups: [], stepDraft: null, stepEditingId: null, showStepList: false },
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
   historySelection: {}, drafts: { attendance: {}, kills: {} },
@@ -1869,6 +1869,7 @@ function applyPackageData(data) {
   pkg.currencies = Object.entries(data?.currencies || {}).map(([name, rate]) => ({ name, rate }));
   pkg.exchanges = (data?.exchanges || []).map(rule => ({ from: rule.from || "", to: rule.to || "", fromQty: rule.fromQty ?? "", toQty: rule.toQty ?? "" }));
   pkg.exchangePick = { ...(data?.exchangePick || {}) };
+  pkg.hiddenItems = [...(data?.hiddenItems || [])];
   pkg.stepups = (data?.stepups || []).map(stepup => ({ id: stepup.id || makeId(), name: stepup.name || "", steps: (stepup.steps || []).map(step => ({
     name: step.name || "", price: step.price ?? "", count: step.count ?? "",
     items: (step.items || []).map(item => ({ name: item.name || "", qty: item.qty ?? "" })),
@@ -1976,6 +1977,12 @@ function packageValuesHtml() {
   return `<div class="pkg-values">${names.map(name => `<label class="field-label"><span>${escapeHtml(name)}</span>
     <input type="number" step="any" min="0" data-pkg-value="${escapeHtml(name)}" value="${escapeHtml(state.pkg.itemValues[name] ?? "")}" placeholder="자동 계산"></label>`).join("")}</div>`;
 }
+function packageShowHtml() {
+  const coins = packageCurrencyNames();
+  const names = packageItemNames().filter(name => !coins.has(name));
+  if (!names.length) return `<div class="empty-state">패키지에 아이템을 입력하면 여기에 나타납니다.</div>`;
+  return `<div class="pkg-values">${names.map(name => `<label class="pkg-show"><input type="checkbox" data-pkg-show="${escapeHtml(name)}" ${state.pkg.hiddenItems.includes(name) ? "" : "checked"}> <span>${escapeHtml(name)}</span></label>`).join("")}</div>`;
+}
 function packageStatusText() {
   const pkg = state.pkg;
   if (pkg.saving) return "저장 중...";
@@ -2064,6 +2071,8 @@ function renderPackages() {
     ${stepupDraftHtml()}
     <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>아이템 기준 개당 가치 (선택)</h2><span class="muted">비워 두면 가장 싼 단가로 자동 계산합니다. 시세를 알면 직접 입력하세요.</span></div>
       <div class="panel-body" id="pkg-values-box">${packageValuesHtml()}</div></section>
+    <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>공개 페이지에 보여줄 아이템</h2><span class="muted">'선택한 아이템 기준 추천'에 나타낼 아이템입니다. 체크 해제한 아이템은 선택 버튼에서 빠집니다.</span></div>
+      <div class="panel-body" id="pkg-show-box">${packageShowHtml()}</div></section>
     <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>계산 결과 미리보기</h2><span class="muted">저장한 내용이 공개 페이지에 보이는 모습입니다.</span></div>
       <iframe class="pkg-preview" id="pkg-preview" title="공개 페이지 미리보기" src="${PUBLIC_PACKAGE_URL}?v=${pkg.previewKey}"></iframe></section>`;
 }
@@ -2077,6 +2086,8 @@ function refreshPackageNames() {
   if (list) list.innerHTML = packageItemNames(true).map(name => `<option value="${escapeHtml(name)}"></option>`).join("");
   const box = document.querySelector("#pkg-values-box");
   if (box) box.innerHTML = packageValuesHtml();
+  const showBox = document.querySelector("#pkg-show-box");
+  if (showBox) showBox.innerHTML = packageShowHtml();
 }
 async function savePackages() {
   const pkg = state.pkg;
@@ -2089,13 +2100,14 @@ async function savePackages() {
   for (const [from, to] of Object.entries(pkg.exchangePick)) if (to && exchanges.some(rule => rule.from === from && rule.to === to)) exchangePick[from] = to;
   const itemValues = {};
   for (const [name, value] of Object.entries(pkg.itemValues)) if (names.has(name) && !(name in currencies) && value !== "" && value != null) itemValues[name] = number(value);
+  const hiddenItems = pkg.hiddenItems.filter(name => names.has(name) && !(name in currencies));
   pkg.saving = true;
   const status = document.querySelector("#pkg-status");
   if (status) status.textContent = packageStatusText();
   try {
     const saved = await api("/api/manager/packages", {
       method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ unit: pkg.unit, itemValues, currencies, exchanges, exchangePick, stepups: pkg.stepups.map(stepup => ({ id: stepup.id, name: stepup.name, steps: stepup.steps.map(step => ({
+      body: JSON.stringify({ unit: pkg.unit, hiddenItems, itemValues, currencies, exchanges, exchangePick, stepups: pkg.stepups.map(stepup => ({ id: stepup.id, name: stepup.name, steps: stepup.steps.map(step => ({
         name: step.name, price: number(step.price), count: number(step.count),
         items: step.items.filter(item => item.name.trim() && number(item.qty) > 0).map(item => ({ name: item.name.trim(), qty: number(item.qty) })),
         bonus: step.bonus.filter(item => item.name.trim() && number(item.qty) > 0).map(item => ({ name: item.name.trim(), qty: number(item.qty) }))
@@ -2106,6 +2118,7 @@ async function savePackages() {
     });
     pkg.itemValues = itemValues;
     pkg.exchangePick = exchangePick;
+    pkg.hiddenItems = hiddenItems;
     pkg.updatedAt = saved.updatedAt || pkg.updatedAt;
     pkg.dirty = false;
     pkg.previewKey += 1;
@@ -2136,6 +2149,7 @@ pageContent.addEventListener("input", event => {
   else if (target.dataset.suItem) { const item = pkg.stepDraft?.steps[Number(target.dataset.si)]?.[target.dataset.kind]?.[Number(target.dataset.ii)]; if (item) item[target.dataset.suItem] = target.value; }
   else if (target.dataset.pkgEx) { const rule = pkg.exchanges[Number(target.dataset.ei)]; if (rule) { rule[target.dataset.pkgEx] = target.value; markPackagesDirty(); } }
   else if (target.dataset.pkgPick !== undefined) { if (target.value) pkg.exchangePick[target.dataset.pkgPick] = target.value; else delete pkg.exchangePick[target.dataset.pkgPick]; markPackagesDirty(); }
+  else if (target.dataset.pkgShow !== undefined) { const name = target.dataset.pkgShow; pkg.hiddenItems = pkg.hiddenItems.filter(n => n !== name); if (!target.checked) pkg.hiddenItems.push(name); markPackagesDirty(); }
   else if (target.dataset.pkgValue !== undefined) { pkg.itemValues[target.dataset.pkgValue] = target.value; markPackagesDirty(); }
 });
 // 아이템 이름을 다 입력(포커스 이동)한 뒤에 목록·기준 가치 칸을 갱신한다. 입력 중에 다시 그리면 커서가 사라진다.

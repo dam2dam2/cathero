@@ -415,3 +415,4 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .step-sub { margin-bottom: 6px; color: #59665e; font-size: 12px; font-weight: 750; }
 .th-sort { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 800; color: inherit; cursor: pointer; }
 .th-sort:hover { color: var(--green-dark); }
+.pkg-show { display:flex; align-items:center; gap:6px; }

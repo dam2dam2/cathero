@@ -33,7 +33,8 @@ function render() {
     const only = result.ranked.length === 1 ? result.ranked[0] : null;
   const unrated = result.rows.filter(row => !row.known);
 
-  const chips = result.items.map(item => `<button type="button" class="pkg-chip${state.selected.includes(item.name) ? " on" : ""}" data-pick="${esc(item.name)}" aria-pressed="${state.selected.includes(item.name)}">${esc(item.name)}</button>`).join("");
+  const hidden = new Set(state.data?.hiddenItems || []);
+  const chips = result.items.filter(item => !hidden.has(item.name)).map(item => `<button type="button" class="pkg-chip${state.selected.includes(item.name) ? " on" : ""}" data-pick="${esc(item.name)}" aria-pressed="${state.selected.includes(item.name)}">${esc(item.name)}</button>`).join("");
 
   const rankRows = result.ranked.map((row, index) => {
     const eff = result.key(row);
@@ -120,5 +121,5 @@ app.addEventListener("click", event => {
 
 fetch("/api/packages", { headers: { Accept: "application/json" } })
   .then(response => response.ok ? response.json() : Promise.reject(new Error("불러오지 못했습니다.")))
-  .then(data => { state.data = data; state.selected = state.selected.filter(name => (data.packages || []).some(p => (p.items || []).some(i => String(i.name).trim() === name))); render(); })
+  .then(data => { state.data = data; state.selected = state.selected.filter(name => !(data.hiddenItems || []).includes(name) && (data.packages || []).some(p => (p.items || []).some(i => String(i.name).trim() === name))); render(); })
   .catch(error => { state.error = error.message || "불러오지 못했습니다."; render(); });

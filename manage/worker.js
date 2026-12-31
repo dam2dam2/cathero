@@ -106,7 +106,8 @@ function cleanPackages(body) {
     }
     stepups.push({ id: text(stepup.id, 80) || crypto.randomUUID(), name: text(stepup.name, 80), steps });
   }
-  return { unit: text(body.unit, 10), packages, itemValues, currencies, exchanges, exchangePick, stepups };
+  const hiddenItems = Array.isArray(body.hiddenItems) ? [...new Set(body.hiddenItems.map(name => text(name, 80)).filter(Boolean))].slice(0, 500) : [];
+  return { unit: text(body.unit, 10), packages, itemValues, currencies, exchanges, exchangePick, hiddenItems, stepups };
 }
 
 function jsonResponse(data, status = 200) {
@@ -211,8 +212,8 @@ async function handleManagerApi(request, env, url) {
     await ensurePackageTable(env);
     const row = await env.DB.prepare("SELECT payload, updated_at FROM package_config WHERE id = 1").first();
     return jsonResponse(row
-      ? { currencies: {}, exchanges: [], exchangePick: {}, stepups: [], ...JSON.parse(row.payload), updatedAt: row.updated_at }
-      : { unit: "", packages: [], itemValues: {}, currencies: {}, exchanges: [], exchangePick: {}, stepups: [], updatedAt: null });
+      ? { currencies: {}, exchanges: [], exchangePick: {}, hiddenItems: [], stepups: [], ...JSON.parse(row.payload), updatedAt: row.updated_at }
+      : { unit: "", packages: [], itemValues: {}, currencies: {}, exchanges: [], exchangePick: {}, hiddenItems: [], stepups: [], updatedAt: null });
   }
 
   if (url.pathname === "/api/manager/packages" && request.method === "PUT") {
