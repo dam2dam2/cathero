@@ -48,9 +48,29 @@
 .pkg-good { font-size: 19px; line-height: 1.35; }
 .pkg-good b { font-weight: 800; }
 .pkg-good em { font-style: normal; font-weight: 800; color: var(--green-dark); }
-.pkg-good.coin b, .pkg-good.coin em { font-weight: 600; color: #6b7a72; font-size: 16px; }
+.pkg-good.coin b, .pkg-good.coin em { color: var(--blue); }
+.pkg-plus { color: var(--muted); font-size: 18px; font-weight: 700; }
 .pkg-name { margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 500; }
 small.pkg-name { margin: 0 0 0 4px; }
 .pkg-offer em { font-style: normal; font-weight: 700; }
 .pkg-offer small { color: var(--muted); font-size: 11px; }
 @media (max-width: 640px) { .pkg-good { font-size: 16px; } }
+.pkg-contents.coin { font-size: 14px; margin-top: 6px; }
+.pkg-exch { margin-top: 4px; display: grid; gap: 1px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.pkg-exch .used { color: var(--green-dark); font-weight: 800; }
+.pkg-exch small { color: var(--green-dark); font-size: 12px; }
+.pkg-summary { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-bottom: 12px; padding: 12px 14px; border-radius: 8px; background: var(--green-pale); color: #2f4a3d; font-size: 14px; }
+.pkg-summary b { font-size: 18px; color: var(--green-dark); }
+.pkg-bonus { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }
+.pkg-bonus > span { padding: 1px 8px; border-radius: 999px; background: #fff3d6; color: #8a5a00; font-size: 11px; font-weight: 800; }
+.pkg-bonus .pkg-good { font-size: 16px; }
+.pkg-tag { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 800; vertical-align: middle; }
+.pkg-tag.step { background: #fff3d6; color: #8a5a00; }
+.pkg-stepups { margin-bottom: 18px; }
+.pkg-stepup { padding: 0; margin-bottom: 10px; }
+.pkg-stepup > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 14px 16px; cursor: pointer; font-size: 16px; list-style: none; }
+.pkg-stepup > summary::-webkit-details-marker { display: none; }
+.pkg-stepup > summary::before { content: "▸"; color: var(--muted); }
+.pkg-stepup[open] > summary::before { content: "▾"; }
+.pkg-stepup .pkg-sum { margin-left: auto; color: var(--green-dark); font-size: 13px; font-weight: 800; }
+.pkg-stepup > .pkg-hint, .pkg-stepup > .pkg-summary, .pkg-stepup > .table-wrap { margin: 0 16px 14px; }

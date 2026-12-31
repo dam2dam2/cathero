@@ -36,7 +36,7 @@ function loadStrategySort() {
 }
 const state = {
   page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyBossCount: 10, strategyCenter: [], rivalSumSort: null, strategyView: null, strategySort: loadStrategySort(),
-  basicInfoOpen: false, pkg: { unit: "", packages: [], itemValues: {}, currencies: [], updatedAt: "", dirty: false, saving: false, previewKey: 0, draft: null, editingId: null, showList: false },
+  basicInfoOpen: false, pkg: { unit: "", packages: [], itemValues: {}, currencies: [], exchanges: [], exchangePick: {}, updatedAt: "", dirty: false, saving: false, previewKey: 0, draft: null, editingId: null, showList: false, stepups: [], stepDraft: null, stepEditingId: null, showStepList: false },
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
   historySelection: {}, drafts: { attendance: {}, kills: {} },
@@ -1867,6 +1867,13 @@ function applyPackageData(data) {
   }));
   pkg.itemValues = { ...(data?.itemValues || {}) };
   pkg.currencies = Object.entries(data?.currencies || {}).map(([name, rate]) => ({ name, rate }));
+  pkg.exchanges = (data?.exchanges || []).map(rule => ({ from: rule.from || "", to: rule.to || "", fromQty: rule.fromQty ?? "", toQty: rule.toQty ?? "" }));
+  pkg.exchangePick = { ...(data?.exchangePick || {}) };
+  pkg.stepups = (data?.stepups || []).map(stepup => ({ id: stepup.id || makeId(), name: stepup.name || "", steps: (stepup.steps || []).map(step => ({
+    name: step.name || "", price: step.price ?? "", count: step.count ?? "",
+    items: (step.items || []).map(item => ({ name: item.name || "", qty: item.qty ?? "" })),
+    bonus: (step.bonus || []).map(item => ({ name: item.name || "", qty: item.qty ?? "" }))
+  })) }));
   pkg.updatedAt = data?.updatedAt || "";
   pkg.dirty = false;
 }
@@ -1874,6 +1881,11 @@ function packageItemNames(withDraft = false) {
   const names = new Set();
   const packs = withDraft && state.pkg.draft ? [...state.pkg.packages, state.pkg.draft] : state.pkg.packages;
   packs.forEach(pack => pack.items.forEach(item => { const name = item.name.trim(); if (name) names.add(name); }));
+  // 교환으로 받는 아이템(패키지에 없어도 시세를 입력할 수 있게)도 목록에 넣는다.
+  state.pkg.exchanges.forEach(rule => { const name = rule.to.trim(); if (name) names.add(name); });
+  // 스텝업에 나오는 아이템도 포함한다(시세를 직접 입력할 수 있게).
+  const stepPacks = withDraft && state.pkg.stepDraft ? [...state.pkg.stepups, state.pkg.stepDraft] : state.pkg.stepups;
+  stepPacks.forEach(stepup => stepup.steps.forEach(step => [...step.items, ...step.bonus].forEach(item => { const name = item.name.trim(); if (name) names.add(name); })));
   return [...names];
 }
 const newPackageDraft = () => ({ id: makeId(), name: "", price: "", items: [{ name: "", qty: "" }] });
@@ -1927,6 +1939,28 @@ function packageCurrenciesHtml() {
     </div>`).join("")}
     <button class="button button-secondary button-small" data-action="add-package-coin" type="button">+ 재화 추가</button>`;
 }
+function packageExchangePicksHtml() {
+  const pkg = state.pkg;
+  const froms = [...new Set(pkg.exchanges.map(rule => rule.from.trim()).filter(Boolean))].filter(from => pkg.exchanges.filter(rule => rule.from.trim() === from && rule.to.trim()).length > 1);
+  return `${froms.map(from => `<label class="field-label pkg-pick">${escapeHtml(from)}의 가치 기준
+      <select data-pkg-pick="${escapeHtml(from)}"><option value="">자동 (가장 값어치 높은 교환)</option>${[...new Set(pkg.exchanges.filter(rule => rule.from.trim() === from && rule.to.trim()).map(rule => rule.to.trim()))].map(to => `<option value="${escapeHtml(to)}" ${pkg.exchangePick[from] === to ? "selected" : ""}>${escapeHtml(to)}</option>`).join("")}</select></label>`).join("")}`;
+}
+
+function packageExchangesHtml() {
+  const pkg = state.pkg;
+  return `${pkg.exchanges.map((rule, ei) => `
+    <div class="pkg-coin-row pkg-exchange-row">
+      <input type="text" list="pkg-item-names" maxlength="80" data-pkg-ex="from" data-ei="${ei}" value="${escapeHtml(rule.from)}" placeholder="가진 아이템 (예: A)" aria-label="가진 아이템">
+      <input type="number" step="any" min="0" data-pkg-ex="fromQty" data-ei="${ei}" value="${escapeHtml(rule.fromQty)}" placeholder="수량" aria-label="가진 수량">
+      <span class="muted">개 →</span>
+      <input type="text" list="pkg-item-names" maxlength="80" data-pkg-ex="to" data-ei="${ei}" value="${escapeHtml(rule.to)}" placeholder="바꿀 아이템" aria-label="바꿀 아이템">
+      <input type="number" step="any" min="0" data-pkg-ex="toQty" data-ei="${ei}" value="${escapeHtml(rule.toQty)}" placeholder="수량" aria-label="바꿀 수량">
+      <span class="muted">개</span>
+      <button class="button button-quiet button-small" data-action="remove-package-exchange" data-ei="${ei}" type="button" aria-label="교환 규칙 삭제">✕</button>
+    </div>`).join("")}
+<button class="button button-secondary button-small" data-action="add-package-exchange" type="button">+ 교환 규칙 추가</button>
+    <div id="pkg-pick-box">${packageExchangePicksHtml()}</div>`;
+}
 function packageValuesHtml() {
   const coins = packageCurrencyNames();
   const names = packageItemNames().filter(name => !coins.has(name));
@@ -1940,6 +1974,63 @@ function packageStatusText() {
   if (pkg.dirty) return "저장하지 않은 변경이 있습니다.";
   return pkg.updatedAt ? `저장됨 · ${formatKst(pkg.updatedAt)}` : "아직 저장된 내용이 없습니다.";
 }
+
+// ── 스텝업: 단계마다 패키지를 정해진 횟수만큼 사면 보너스 아이템을 더 준다 ──
+const newStepRow = () => ({ name: "", price: "", count: "1", items: [{ name: "", qty: "" }], bonus: [{ name: "", qty: "" }] });
+const newStepupDraft = () => ({ id: makeId(), name: "", steps: [newStepRow()] });
+const stepupDraftHasContent = () => { const d = state.pkg.stepDraft; return !!d && !!(d.name.trim() || d.steps.some(step => step.name.trim() || step.price !== "" || [...step.items, ...step.bonus].some(item => item.name.trim() || item.qty !== ""))); };
+function stepItemRowsHtml(step, si, kind) {
+  return step[kind].map((item, ii) => `
+        <div class="pkg-item-row">
+          <input type="text" list="pkg-item-names" maxlength="80" data-su-item="name" data-si="${si}" data-kind="${kind}" data-ii="${ii}" value="${escapeHtml(item.name)}" placeholder="아이템 이름" aria-label="아이템 이름">
+          <span class="muted">×</span>
+          <input type="number" step="any" min="0" data-su-item="qty" data-si="${si}" data-kind="${kind}" data-ii="${ii}" value="${escapeHtml(item.qty)}" placeholder="수량" aria-label="수량">
+          <button class="button button-quiet button-small" data-action="remove-step-item" data-si="${si}" data-kind="${kind}" data-ii="${ii}" type="button" aria-label="아이템 삭제">✕</button>
+        </div>`).join("");
+}
+function stepupDraftHtml() {
+  const pkg = state.pkg, draft = pkg.stepDraft ||= newStepupDraft(), editing = !!pkg.stepEditingId;
+  return `<section class="panel pkg-card stepup-card" style="margin-top:12px"><div class="panel-header"><h2>${editing ? `스텝업 수정 중${draft.name ? ` · ${escapeHtml(draft.name)}` : ""}` : "새 스텝업 등록"}</h2></div>
+    <div class="panel-body">
+      <div class="pkg-card-head">
+        <label class="field-label">스텝업명<input type="text" maxlength="80" data-su-field="name" value="${escapeHtml(draft.name)}" placeholder="예: A 아이템 스텝업 (겨울)"></label>
+        <span></span>
+        <div class="pkg-card-actions">
+          <button class="button button-primary" data-action="register-stepup" type="button">${editing ? "수정 완료" : "등록"}</button>
+          <button class="button button-secondary" data-action="cancel-stepup" type="button">${editing ? "수정 취소" : "비우기"}</button>
+        </div>
+      </div>
+      ${draft.steps.map((step, si) => `
+      <div class="step-box">
+        <div class="step-head"><strong>${si + 1}단계</strong>
+          <label class="field-label">패키지 이름(선택)<input type="text" maxlength="80" data-su-step="name" data-si="${si}" value="${escapeHtml(step.name)}"></label>
+          <label class="field-label">가격(1개)<input type="number" step="any" min="0" data-su-step="price" data-si="${si}" value="${escapeHtml(step.price)}"></label>
+          <label class="field-label">구매 횟수<input type="number" step="any" min="0" data-su-step="count" data-si="${si}" value="${escapeHtml(step.count)}"></label>
+          <button class="button button-quiet button-small" data-action="remove-step" data-si="${si}" type="button" ${draft.steps.length < 2 ? "disabled" : ""}>단계 삭제</button>
+        </div>
+        <div class="step-cols">
+          <div><div class="step-sub">패키지 1개의 구성</div><div class="pkg-items">${stepItemRowsHtml(step, si, "items")}
+            <button class="button button-secondary button-small" data-action="add-step-item" data-si="${si}" data-kind="items" type="button">+ 아이템 추가</button></div></div>
+          <div><div class="step-sub">이 단계를 채우면 추가로 받는 보너스</div><div class="pkg-items">${stepItemRowsHtml(step, si, "bonus")}
+            <button class="button button-secondary button-small" data-action="add-step-item" data-si="${si}" data-kind="bonus" type="button">+ 보너스 추가</button></div></div>
+        </div>
+      </div>`).join("")}
+      <button class="button button-secondary" data-action="add-step" type="button" style="margin-top:10px">+ 단계 추가</button>
+    </div></section>`;
+}
+function stepupListHtml() {
+  const pkg = state.pkg, unit = escapeHtml(pkg.unit);
+  if (!pkg.showStepList) return "";
+  if (!pkg.stepups.length) return `<div class="panel empty-state" style="margin-top:12px">등록된 스텝업이 없습니다.</div>`;
+  return `<section class="panel" style="margin-top:12px"><div class="panel-header"><h2>등록된 스텝업 전체 목록 (${pkg.stepups.length}개)</h2></div>
+    <div class="table-wrap"><table class="record-table pkg-list"><thead><tr><th>스텝업명</th><th>단계</th><th>총 비용</th><th></th></tr></thead><tbody>
+    ${pkg.stepups.map((stepup, ui) => `<tr class="${stepup.id === pkg.stepEditingId ? "row-highlight" : ""}"><td class="name-cell">${escapeHtml(stepup.name || "(이름 없음)")}${stepup.id === pkg.stepEditingId ? ` <span class="chip">수정 중</span>` : ""}</td>
+      <td>${stepup.steps.length}단계</td><td>${escapeHtml(formatNumber(stepup.steps.reduce((sum, step) => sum + number(step.price) * (number(step.count) || 1), 0)))} ${unit}</td>
+      <td class="pkg-list-actions"><button class="button button-secondary button-small" data-action="edit-stepup" data-ui="${ui}" type="button">수정</button>
+      <button class="button button-secondary button-small" data-action="copy-stepup" data-ui="${ui}" type="button">복제</button>
+      <button class="button button-danger button-small" data-action="remove-stepup" data-ui="${ui}" type="button">삭제</button></td></tr>`).join("")}
+    </tbody></table></div></section>`;
+}
 function renderPackages() {
   const pkg = state.pkg;
   pageContent.innerHTML = `
@@ -1949,15 +2040,20 @@ function renderPackages() {
       </div><div class="toolbar-right">
         <span class="muted" id="pkg-status">${packageStatusText()}</span>
         <a class="button button-secondary" href="${PUBLIC_PACKAGE_URL}" target="_blank" rel="noopener">공개 페이지 열기 ↗</a>
+        <button class="button button-secondary" data-action="toggle-stepup-list" type="button">${pkg.showStepList ? "스텝업 목록 닫기" : `스텝업 목록 (${pkg.stepups.length})`}</button>
         <button class="button button-secondary" data-action="toggle-package-list" type="button">${pkg.showList ? "목록 닫기" : `전체 목록 보기 (${pkg.packages.length})`}</button>
         <button class="button button-primary" data-action="save-packages" type="button" ${pkg.saving ? "disabled" : ""}>저장</button>
       </div></div>
       <div class="pkg-coin-block"><div class="pkg-coin-title"><strong>게임 내 재화 환산 (선택)</strong></div>
         <div class="pkg-coins" id="pkg-coins-box">${packageCurrenciesHtml()}</div></div>
+      <div class="pkg-coin-block"><div class="pkg-coin-title"><strong>아이템 교환 규칙 (선택)</strong></div>
+        <div class="pkg-coins" id="pkg-exchange-box">${packageExchangesHtml()}</div></div>
     </div></section>
     <datalist id="pkg-item-names">${packageItemNames(true).map(name => `<option value="${escapeHtml(name)}"></option>`).join("")}</datalist>
     ${packageListHtml()}
     ${packageDraftHtml()}
+    ${stepupListHtml()}
+    ${stepupDraftHtml()}
     <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>아이템 기준 개당 가치 (선택)</h2><span class="muted">비워 두면 가장 싼 단가로 자동 계산합니다. 시세를 알면 직접 입력하세요.</span></div>
       <div class="panel-body" id="pkg-values-box">${packageValuesHtml()}</div></section>
     <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>계산 결과 미리보기</h2><span class="muted">저장한 내용이 공개 페이지에 보이는 모습입니다.</span></div>
@@ -1980,6 +2076,9 @@ async function savePackages() {
   const names = new Set(packageItemNames());
   const currencies = {};
   for (const coin of pkg.currencies) if (coin.name.trim() && coin.rate !== "" && coin.rate != null) currencies[coin.name.trim()] = number(coin.rate);
+  const exchanges = pkg.exchanges.filter(rule => rule.from.trim() && rule.to.trim()).map(rule => ({ from: rule.from.trim(), to: rule.to.trim(), fromQty: number(rule.fromQty), toQty: number(rule.toQty) }));
+  const exchangePick = {};
+  for (const [from, to] of Object.entries(pkg.exchangePick)) if (to && exchanges.some(rule => rule.from === from && rule.to === to)) exchangePick[from] = to;
   const itemValues = {};
   for (const [name, value] of Object.entries(pkg.itemValues)) if (names.has(name) && !(name in currencies) && value !== "" && value != null) itemValues[name] = number(value);
   pkg.saving = true;
@@ -1988,12 +2087,17 @@ async function savePackages() {
   try {
     const saved = await api("/api/manager/packages", {
       method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ unit: pkg.unit, itemValues, currencies, packages: pkg.packages.map(pack => ({
+      body: JSON.stringify({ unit: pkg.unit, itemValues, currencies, exchanges, exchangePick, stepups: pkg.stepups.map(stepup => ({ id: stepup.id, name: stepup.name, steps: stepup.steps.map(step => ({
+        name: step.name, price: number(step.price), count: number(step.count),
+        items: step.items.filter(item => item.name.trim() && number(item.qty) > 0).map(item => ({ name: item.name.trim(), qty: number(item.qty) })),
+        bonus: step.bonus.filter(item => item.name.trim() && number(item.qty) > 0).map(item => ({ name: item.name.trim(), qty: number(item.qty) }))
+      })) })), packages: pkg.packages.map(pack => ({
         id: pack.id, name: pack.name, price: number(pack.price),
         items: pack.items.filter(item => item.name.trim() || number(item.qty)).map(item => ({ name: item.name, qty: number(item.qty) }))
       })) })
     });
     pkg.itemValues = itemValues;
+    pkg.exchangePick = exchangePick;
     pkg.updatedAt = saved.updatedAt || pkg.updatedAt;
     pkg.dirty = false;
     pkg.previewKey += 1;
@@ -2019,13 +2123,19 @@ pageContent.addEventListener("input", event => {
   else if (target.dataset.draftField) { if (pkg.draft) pkg.draft[target.dataset.draftField] = target.value; }
   else if (target.dataset.draftItem) { const item = pkg.draft?.items[Number(target.dataset.ii)]; if (item) item[target.dataset.draftItem] = target.value; }
   else if (target.dataset.pkgCoin) { const coin = pkg.currencies[Number(target.dataset.ci)]; if (coin) { coin[target.dataset.pkgCoin] = target.value; markPackagesDirty(); } }
+  else if (target.dataset.suField) { if (pkg.stepDraft) pkg.stepDraft[target.dataset.suField] = target.value; }
+  else if (target.dataset.suStep) { const step = pkg.stepDraft?.steps[Number(target.dataset.si)]; if (step) step[target.dataset.suStep] = target.value; }
+  else if (target.dataset.suItem) { const item = pkg.stepDraft?.steps[Number(target.dataset.si)]?.[target.dataset.kind]?.[Number(target.dataset.ii)]; if (item) item[target.dataset.suItem] = target.value; }
+  else if (target.dataset.pkgEx) { const rule = pkg.exchanges[Number(target.dataset.ei)]; if (rule) { rule[target.dataset.pkgEx] = target.value; markPackagesDirty(); } }
+  else if (target.dataset.pkgPick !== undefined) { if (target.value) pkg.exchangePick[target.dataset.pkgPick] = target.value; else delete pkg.exchangePick[target.dataset.pkgPick]; markPackagesDirty(); }
   else if (target.dataset.pkgValue !== undefined) { pkg.itemValues[target.dataset.pkgValue] = target.value; markPackagesDirty(); }
 });
 // 아이템 이름을 다 입력(포커스 이동)한 뒤에 목록·기준 가치 칸을 갱신한다. 입력 중에 다시 그리면 커서가 사라진다.
 pageContent.addEventListener("change", event => {
-  if (state.page === "packages" && (event.target.dataset.draftItem === "name" || event.target.dataset.pkgCoin === "name")) refreshPackageNames();
+  if (state.page === "packages" && (event.target.dataset.draftItem === "name" || event.target.dataset.pkgCoin === "name" || event.target.dataset.suItem === "name")) refreshPackageNames();
+  if (state.page === "packages" && (event.target.dataset.pkgEx === "from" || event.target.dataset.pkgEx === "to")) { const box = document.querySelector("#pkg-pick-box"); if (box) box.innerHTML = packageExchangePicksHtml(); refreshPackageNames(); }
 });
-window.addEventListener("beforeunload", event => { if (state.pkg.dirty || packageDraftHasContent()) { event.preventDefault(); event.returnValue = ""; } });
+window.addEventListener("beforeunload", event => { if (state.pkg.dirty || packageDraftHasContent() || stepupDraftHasContent()) { event.preventDefault(); event.returnValue = ""; } });
 
 document.addEventListener("click", async event => {
   if (event.target.closest('[data-action="cancel-admin"]')) {
@@ -2038,6 +2148,59 @@ document.addEventListener("click", async event => {
   if (!button) return;
   const action = button.dataset.action;
   try {
+    if (action === "toggle-stepup-list") { state.pkg.showStepList = !state.pkg.showStepList; renderPackages(); return; }
+    if (action === "add-step") { state.pkg.stepDraft.steps.push(newStepRow()); renderPackages(); return; }
+    if (action === "remove-step") { const steps = state.pkg.stepDraft.steps; if (steps.length > 1) steps.splice(Number(button.dataset.si), 1); renderPackages(); return; }
+    if (action === "add-step-item") { state.pkg.stepDraft.steps[Number(button.dataset.si)]?.[button.dataset.kind]?.push({ name: "", qty: "" }); renderPackages(); return; }
+    if (action === "remove-step-item") {
+      const list = state.pkg.stepDraft.steps[Number(button.dataset.si)]?.[button.dataset.kind];
+      if (list) { if (list.length > 1) list.splice(Number(button.dataset.ii), 1); else list[0] = { name: "", qty: "" }; }
+      renderPackages(); return;
+    }
+    if (action === "register-stepup") {
+      const pkg = state.pkg, draft = pkg.stepDraft;
+      const clean = list => list.filter(item => item.name.trim() && number(item.qty) > 0).map(item => ({ name: item.name.trim(), qty: number(item.qty) }));
+      const steps = draft.steps.map(step => ({ name: step.name.trim(), price: number(step.price), count: number(step.count) || 1, items: clean(step.items), bonus: clean(step.bonus) }))
+        .filter(step => step.price > 0 || step.items.length || step.bonus.length);
+      if (!draft.name.trim()) return showToast("스텝업명을 입력해 주세요.");
+      if (!steps.length) return showToast("단계를 하나 이상 입력해 주세요.");
+      if (steps.some(step => !(step.price > 0))) return showToast("모든 단계에 가격을 입력해 주세요.");
+      if (steps.some(step => !step.items.length && !step.bonus.length)) return showToast("각 단계에 패키지 구성이나 보너스를 입력해 주세요.");
+      const stepup = { id: draft.id, name: draft.name.trim(), steps };
+      const index = pkg.stepups.findIndex(item => item.id === pkg.stepEditingId);
+      if (pkg.stepEditingId && index >= 0) pkg.stepups[index] = stepup; else pkg.stepups.push(stepup);
+      const wasEditing = !!pkg.stepEditingId;
+      pkg.stepDraft = newStepupDraft(); pkg.stepEditingId = null; pkg.dirty = true;
+      renderPackages();
+      await savePackages();
+      if (!pkg.dirty) showToast(wasEditing ? "스텝업을 수정했습니다." : "스텝업을 등록했습니다.");
+      return;
+    }
+    if (action === "cancel-stepup") {
+      if (stepupDraftHasContent() && !state.pkg.stepEditingId && !window.confirm("입력한 내용을 비울까요?")) return;
+      state.pkg.stepDraft = newStepupDraft(); state.pkg.stepEditingId = null; renderPackages(); return;
+    }
+    if (action === "edit-stepup") {
+      const pkg = state.pkg, source = pkg.stepups[Number(button.dataset.ui)];
+      if (!source) return;
+      if (stepupDraftHasContent() && !window.confirm("입력 중인 내용이 사라집니다. 이 스텝업을 수정할까요?")) return;
+      pkg.stepDraft = structuredClone(source); pkg.stepEditingId = source.id;
+      renderPackages(); document.querySelector(".stepup-card")?.scrollIntoView({ behavior: "smooth", block: "start" }); return;
+    }
+    if (action === "copy-stepup") {
+      const pkg = state.pkg, source = pkg.stepups[Number(button.dataset.ui)];
+      if (source) { pkg.stepups.splice(Number(button.dataset.ui) + 1, 0, { ...structuredClone(source), id: makeId(), name: source.name ? `${source.name} (복사)` : "" }); pkg.dirty = true; renderPackages(); await savePackages(); }
+      return;
+    }
+    if (action === "remove-stepup") {
+      const pkg = state.pkg, source = pkg.stepups[Number(button.dataset.ui)];
+      if (source && window.confirm(`'${source.name || "(이름 없음)"}' 스텝업을 삭제할까요?`)) {
+        pkg.stepups.splice(Number(button.dataset.ui), 1);
+        if (pkg.stepEditingId === source.id) { pkg.stepDraft = newStepupDraft(); pkg.stepEditingId = null; }
+        pkg.dirty = true; renderPackages(); await savePackages();
+      }
+      return;
+    }
     if (action === "toggle-package-list") { state.pkg.showList = !state.pkg.showList; renderPackages(); return; }
     if (action === "register-package") {
       const pkg = state.pkg, draft = pkg.draft;
@@ -2086,6 +2249,8 @@ document.addEventListener("click", async event => {
       if (items.length > 1) items.splice(Number(button.dataset.ii), 1); else items[0] = { name: "", qty: "" };
       renderPackages(); return;
     }
+    if (action === "add-package-exchange") { state.pkg.exchanges.push({ from: "", to: "", fromQty: "", toQty: "" }); markPackagesDirty(); renderPackages(); return; }
+    if (action === "remove-package-exchange") { state.pkg.exchanges.splice(Number(button.dataset.ei), 1); markPackagesDirty(); renderPackages(); return; }
     if (action === "add-package-coin") { state.pkg.currencies.push({ name: "", rate: "" }); markPackagesDirty(); renderPackages(); return; }
     if (action === "remove-package-coin") { state.pkg.currencies.splice(Number(button.dataset.ci), 1); markPackagesDirty(); renderPackages(); return; }
     if (action === "save-packages") { await savePackages(); return; }

@@ -40,27 +40,61 @@ export function analyze(data, selected = []) {
     if (num(rate) > 0) currency.set(name.trim(), num(rate));
   }
 
-  // 1) 기준 개당 가치 추정
-  const auto = new Map();
-  const valueOf = name => currency.get(name) ?? manual.get(name) ?? auto.get(name);
-  for (let round = 0; round < 30; round += 1) {
-    let changed = false;
-    for (const pack of packs) {
-      if (pack.price <= 0) continue;
-      // 직접 입력값이 없는 아이템 중, 나머지가 모두 알려진 경우만 이 패키지에서 후보를 얻는다.
-      for (const target of pack.items) {
-        if (manual.has(target.name) || currency.has(target.name)) continue;
-        const others = pack.items.filter(item => item !== target);
-        if (others.some(item => valueOf(item.name) === undefined)) continue;
-        const rest = pack.price - others.reduce((sum, item) => sum + item.qty * valueOf(item.name), 0);
-        if (rest <= 0) continue;
-        const candidate = rest / target.qty;
-        const current = auto.get(target.name);
-        if (current === undefined || candidate < current - 1e-9) { auto.set(target.name, candidate); changed = true; }
+  // 교환 규칙: "A fromQty개 = X toQty개" (A로 X를 바꿀 수 있다). 같은 A에 여러 규칙이 있으면 가장 값어치 높은 쪽을 기준으로 삼고,
+  // 교환 기준(exchangePick)을 정해 두었으면 그 아이템 기준으로 계산한다.
+  const rules = (data?.exchanges || []).map(rule => ({
+    from: String(rule?.from ?? "").trim(), to: String(rule?.to ?? "").trim(), fromQty: num(rule?.fromQty), toQty: num(rule?.toQty)
+  })).filter(rule => rule.from && rule.to && rule.from !== rule.to && rule.fromQty > 0 && rule.toQty > 0);
+  const pick = data?.exchangePick || {};
+
+  // 1) 기준 개당 가치 추정. 직접 입력·재화 환산·교환으로 정해진 값(fixed)은 그대로 두고, 나머지를 패키지 가격에서 역산한다.
+  const propagate = fixed => {
+    const auto = new Map();
+    const valueOf = name => fixed.get(name) ?? auto.get(name);
+    for (let round = 0; round < 30; round += 1) {
+      let changed = false;
+      for (const pack of packs) {
+        if (pack.price <= 0) continue;
+        // 값이 고정되지 않은 아이템 중, 나머지가 모두 알려진 경우만 이 패키지에서 후보를 얻는다.
+        for (const target of pack.items) {
+          if (fixed.has(target.name)) continue;
+          const others = pack.items.filter(item => item !== target);
+          if (others.some(item => valueOf(item.name) === undefined)) continue;
+          const rest = pack.price - others.reduce((sum, item) => sum + item.qty * valueOf(item.name), 0);
+          if (rest <= 0) continue;
+          const candidate = rest / target.qty;
+          const current = auto.get(target.name);
+          if (current === undefined || candidate < current - 1e-9) { auto.set(target.name, candidate); changed = true; }
+        }
       }
+      if (!changed) break;
     }
-    if (!changed) break;
+    return { auto, valueOf };
+  };
+  const base = new Map([...manual, ...currency]);
+  let exchange = new Map(); // 이름 → { value, via, options }
+  let solved = propagate(base);
+  for (let pass = 0; pass < 6 && rules.length; pass += 1) {
+    const next = new Map();
+    for (const from of new Set(rules.map(rule => rule.from))) {
+      if (base.has(from)) continue;
+      const options = rules.filter(rule => rule.from === from).map(rule => {
+        const target = solved.valueOf(rule.to);
+        return { to: rule.to, fromQty: rule.fromQty, toQty: rule.toQty, value: target === undefined ? null : target * rule.toQty / rule.fromQty };
+      });
+      const usable = options.filter(option => option.value != null);
+      const chosen = usable.find(option => option.to === pick[from]) || usable.sort((x, y) => y.value - x.value)[0];
+      if (chosen) next.set(from, { value: chosen.value, via: chosen.to, options });
+      else next.set(from, { value: null, via: null, options });
+    }
+    const same = [...next].every(([name, info]) => exchange.get(name)?.value === info.value) && next.size === exchange.size;
+    exchange = next;
+    const fixed = new Map(base);
+    exchange.forEach((info, name) => { if (info.value != null) fixed.set(name, info.value); });
+    solved = propagate(fixed);
+    if (same) break;
   }
+  const { auto, valueOf } = solved;
 
   // 2) 패키지별 효율 (재화 환산액을 가격에서 먼저 뺀다)
   const picked = new Set(selected);
@@ -93,26 +127,118 @@ export function analyze(data, selected = []) {
     return { ...pack, known, value, efficiency, items, currencyCost, itemPrice, over, hasCurrency: coins.length > 0, pickedValue, pickedEfficiency };
   });
 
-  // 3) 아이템별 요약: 기준 개당 가치와 가장 싼 패키지
+  // 3) 스텝업: 단계마다 패키지를 정해진 횟수만큼 사면 보너스 아이템을 더 준다.
+  //    일반 패키지와 같은 기준으로 비교한다: 효율 = (받는 아이템·보너스의 가치) ÷ (낸 돈 − 직접 산 재화 환산액).
+  //    구간 효율은 그 단계만, 누적 효율은 1단계부터 그 단계까지의 합계다. 보너스로 받는 재화는 환산값만큼 가치로 본다.
+  //    가치를 모르는 아이템이 있으면 그 단계와 이후 누적은 계산하지 않는다.
+  const goodsOf = list => {
+    const merged = new Map();
+    for (const item of list || []) {
+      const name = String(item?.name ?? "").trim(), qty = num(item?.qty);
+      if (name && qty > 0) merged.set(name, (merged.get(name) || 0) + qty);
+    }
+    return [...merged].map(([name, qty]) => ({ name, qty }));
+  };
+  const stepups = (data?.stepups || []).map(stepup => {
+    let cumCost = 0, cumNet = 0, cumValue = 0, cumPicked = 0, cumBroken = false;
+    const cumQty = new Map();
+    const steps = (stepup?.steps || []).map((step, index) => {
+      const count = num(step?.count) > 0 ? num(step.count) : 1;
+      const price = num(step?.price);
+      const items = goodsOf(step?.items), bonus = goodsOf(step?.bonus);
+      const unknown = [...new Set([...items, ...bonus].filter(item => valueOf(item.name) === undefined).map(item => item.name))];
+      const worth = item => item.qty * (valueOf(item.name) ?? 0);
+      const cost = price * count;
+      const coinCost = items.filter(item => currency.has(item.name)).reduce((sum, item) => sum + worth(item) * count, 0);
+      const netCost = cost - coinCost;
+      const itemsValue = unknown.length ? null : items.filter(item => !currency.has(item.name)).reduce((sum, item) => sum + worth(item) * count, 0);
+      const bonusValue = unknown.length ? null : bonus.reduce((sum, item) => sum + worth(item), 0);
+      const value = unknown.length ? null : itemsValue + bonusValue;
+      if (unknown.length || netCost <= 0) cumBroken = true;
+      cumCost += cost; cumNet += netCost;
+      const received = new Map();
+      items.forEach(item => received.set(item.name, (received.get(item.name) || 0) + item.qty * count));
+      bonus.forEach(item => received.set(item.name, (received.get(item.name) || 0) + item.qty));
+      received.forEach((qty, name) => cumQty.set(name, (cumQty.get(name) || 0) + qty));
+      if (!cumBroken) {
+        cumValue += value;
+        received.forEach((qty, name) => { if (picked.has(name) && !currency.has(name)) cumPicked += qty * valueOf(name); });
+      }
+      return {
+        index: index + 1, name: String(step?.name ?? "").trim(), count, price, cost, coinCost, netCost, items, bonus, unknown,
+        itemsValue, bonusValue, value,
+        efficiency: value != null && netCost > 0 ? value / netCost : null,
+        cumCost, cumNet,
+        cumEfficiency: cumBroken ? null : cumValue / cumNet,
+        cumPickedEfficiency: cumBroken || !picked.size ? null : (cumPicked > 0 ? cumPicked / cumNet : null),
+        cumGoods: [...cumQty].map(([name, qty]) => ({ name, qty, currency: currency.has(name) }))
+      };
+    });
+    const keyOf = step => picked.size ? step.cumPickedEfficiency : step.cumEfficiency;
+    const rated = steps.filter(step => keyOf(step) != null);
+    const best = rated.length ? rated.reduce((top, step) => keyOf(step) > keyOf(top) + 1e-9 ? step : top) : null;
+    const last = steps[steps.length - 1];
+    return {
+      id: String(stepup?.id ?? ""), name: String(stepup?.name ?? "").trim(),
+      steps, bestIndex: best?.index ?? null, total: last && last.cumEfficiency != null ? last : null
+    };
+  }).filter(stepup => stepup.steps.length)
+    .reverse(); // 나중에 등록한 스텝업이 먼저
+
+  // 4) 아이템별 요약: 기준 개당 가치와 가장 싼 구성(패키지·스텝업 모두)
   const names = new Set();
   packs.forEach(pack => pack.items.forEach(item => { if (!currency.has(item.name)) names.add(item.name); }));
+  stepups.forEach(stepup => stepup.steps.forEach(step => [...step.items, ...step.bonus].forEach(item => { if (!currency.has(item.name)) names.add(item.name); })));
+  const stepOffers = name => stepups.flatMap(stepup => {
+    const points = new Map();
+    const last = stepup.steps[stepup.steps.length - 1];
+    if (last?.cumEfficiency != null) points.set(last.index, last);
+    const top = stepup.steps.find(step => step.index === stepup.bestIndex);
+    if (top?.cumEfficiency != null) points.set(top.index, top);
+    return [...points.values()].map(step => {
+      const got = step.cumGoods.find(goods => goods.name === name);
+      const v = valueOf(name);
+      if (!got || v === undefined || !step.cumEfficiency) return null;
+      return {
+        kind: "stepup", packId: stepup.id, packName: stepup.name || "스텝업",
+        label: step.index === last.index ? `전체 ${stepup.steps.length}단계` : `${step.index}단계까지`,
+        qty: got.qty, unit: v / step.cumEfficiency, single: false
+      };
+    }).filter(Boolean);
+  });
   const items = [...names].map(name => {
-    const offers = rows
-      .map(row => ({ pack: row, item: row.items.find(item => item.name === name) }))
-      .filter(entry => entry.item && entry.item.unit != null && entry.pack.price > 0)
-      .map(entry => ({ packId: entry.pack.id, packName: entry.pack.name, qty: entry.item.qty, unit: entry.item.unit, single: entry.pack.items.length === 1 }))
-      .sort((a, b) => a.unit - b.unit);
+    const offers = [
+      ...rows
+        .map(row => ({ pack: row, item: row.items.find(item => item.name === name) }))
+        .filter(entry => entry.item && entry.item.unit != null && entry.pack.price > 0)
+        .map(entry => ({ kind: "package", packId: entry.pack.id, packName: entry.pack.name, qty: entry.item.qty, unit: entry.item.unit, single: entry.pack.items.length === 1 })),
+      ...stepOffers(name)
+    ].sort((a, b) => a.unit - b.unit);
     return {
       name,
       base: valueOf(name) ?? null,
-      source: manual.has(name) ? "manual" : auto.has(name) ? "auto" : "none",
+      source: manual.has(name) ? "manual" : exchange.get(name)?.value != null ? "exchange" : auto.has(name) ? "auto" : "none",
+      exchange: exchange.get(name) ? { via: exchange.get(name).via, options: exchange.get(name).options } : null,
       best: offers[0] || null,
       offers
     };
   }).sort((a, b) => a.name.localeCompare(b.name, "ko"));
 
-  const key = row => picked.size ? row.pickedEfficiency : row.efficiency;
-  const ranked = rows.filter(row => key(row) != null && row.price > 0).sort((a, b) => key(b) - key(a));
+  // 5) 순위: 일반 패키지와 스텝업(전체·가장 효율적인 지점)을 함께 놓고 비교한다.
+  const keyOf = row => picked.size ? row.pickedEfficiency : row.efficiency;
+  const stepRows = stepups.flatMap(stepup => {
+    const last = stepup.steps[stepup.steps.length - 1];
+    const top = stepup.steps.find(step => step.index === stepup.bestIndex);
+    return [...new Map([last, top].filter(Boolean).map(step => [step.index, step])).values()].map(step => ({
+      kind: "stepup", id: `${stepup.id}:${step.index}`, name: stepup.name || "스텝업",
+      label: step.index === last.index ? `전체 ${stepup.steps.length}단계` : `${step.index}단계까지`,
+      steps: stepup.steps.length, upTo: step.index, price: step.cumCost,
+      items: step.cumGoods, efficiency: step.cumEfficiency, pickedEfficiency: step.cumPickedEfficiency, best: step.index === stepup.bestIndex
+    }));
+  });
+  const key = keyOf;
+  const ranked = [...rows.map(row => ({ ...row, kind: "package" })), ...stepRows]
+    .filter(row => key(row) != null && row.price > 0).sort((a, b) => key(b) - key(a));
   const currencies = [...currency].map(([name, rate]) => ({ name, rate }));
-  return { rows, items, ranked, key, currencies };
+  return { rows, items, ranked, key, currencies, stepups };
 }

@@ -405,3 +405,11 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .pkg-coin-block { margin-top: 14px; padding-top: 12px; border-top: 1px solid #edf0ed; }
 .pkg-coin-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; font-size: 13px; }
 .pkg-coin-title .muted { font-size: 12px; }
+.pkg-exchange-row { grid-template-columns: minmax(120px, 200px) 80px auto minmax(120px, 200px) 80px auto auto; }
+.pkg-pick { max-width: 320px; }
+.step-box { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fafcfa; }
+.step-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 10px; }
+.step-head strong { align-self: center; min-width: 48px; font-size: 14px; }
+.step-head .field-label input[type=number] { width: 110px; }
+.step-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.step-sub { margin-bottom: 6px; color: #59665e; font-size: 12px; font-weight: 750; }

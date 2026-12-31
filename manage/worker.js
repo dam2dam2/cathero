@@ -71,7 +71,42 @@ function cleanPackages(body) {
     if (!Number.isFinite(num) || num < 0) return null;
     currencies[key] = num;
   }
-  return { unit: text(body.unit, 10), packages, itemValues, currencies };
+  const exchanges = [];
+  if (body.exchanges !== undefined && (!Array.isArray(body.exchanges) || body.exchanges.length > 100)) return null;
+  for (const rule of body.exchanges || []) {
+    const from = text(rule?.from, 80), to = text(rule?.to, 80), fromQty = Number(rule?.fromQty), toQty = Number(rule?.toQty);
+    if (!from && !to) continue;
+    if (!Number.isFinite(fromQty) || !Number.isFinite(toQty) || fromQty < 0 || toQty < 0) return null;
+    exchanges.push({ from, to, fromQty, toQty });
+  }
+  const exchangePick = {};
+  const picks = body.exchangePick && typeof body.exchangePick === "object" ? Object.entries(body.exchangePick) : [];
+  if (picks.length > 100) return null;
+  for (const [from, to] of picks) { const a = text(from, 80), b = text(to, 80); if (a && b) exchangePick[a] = b; }
+  const stepups = [];
+  if (body.stepups !== undefined && (!Array.isArray(body.stepups) || body.stepups.length > 50)) return null;
+  const cleanItems = list => {
+    if (!Array.isArray(list) || list.length > 30) return null;
+    const out = [];
+    for (const item of list) {
+      const qty = Number(item?.qty);
+      if (!Number.isFinite(qty) || qty < 0) return null;
+      out.push({ name: text(item?.name, 80), qty });
+    }
+    return out;
+  };
+  for (const stepup of body.stepups || []) {
+    if (!stepup || !Array.isArray(stepup.steps) || stepup.steps.length > 30) return null;
+    const steps = [];
+    for (const step of stepup.steps) {
+      const price = Number(step?.price), count = Number(step?.count);
+      const items = cleanItems(step?.items ?? []), bonus = cleanItems(step?.bonus ?? []);
+      if (!Number.isFinite(price) || price < 0 || !Number.isFinite(count) || count < 0 || !items || !bonus) return null;
+      steps.push({ name: text(step?.name, 80), price, count, items, bonus });
+    }
+    stepups.push({ id: text(stepup.id, 80) || crypto.randomUUID(), name: text(stepup.name, 80), steps });
+  }
+  return { unit: text(body.unit, 10), packages, itemValues, currencies, exchanges, exchangePick, stepups };
 }
 
 function jsonResponse(data, status = 200) {
@@ -176,8 +211,8 @@ async function handleManagerApi(request, env, url) {
     await ensurePackageTable(env);
     const row = await env.DB.prepare("SELECT payload, updated_at FROM package_config WHERE id = 1").first();
     return jsonResponse(row
-      ? { currencies: {}, ...JSON.parse(row.payload), updatedAt: row.updated_at }
-      : { unit: "", packages: [], itemValues: {}, currencies: {}, updatedAt: null });
+      ? { currencies: {}, exchanges: [], exchangePick: {}, stepups: [], ...JSON.parse(row.payload), updatedAt: row.updated_at }
+      : { unit: "", packages: [], itemValues: {}, currencies: {}, exchanges: [], exchangePick: {}, stepups: [], updatedAt: null });
   }
 
   if (url.pathname === "/api/manager/packages" && request.method === "PUT") {
