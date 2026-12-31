@@ -139,7 +139,8 @@ export function analyze(data, selected = []) {
       };
     });
     let pickedValue = null, pickedEfficiency = null;
-    if (picked.size && rated) {
+    // 순위에는 선택한 아이템이 실제로 든 패키지만 올린다. (교환으로 이어진 아이템만 든 패키지는 관련 없는 것으로 본다.)
+    if (picked.size && rated && pack.items.some(item => picked.has(item.name))) {
       pickedValue = goods.filter(item => isPicked(item.name)).reduce((sum, item) => sum + item.qty * valueOf(item.name), 0);
       pickedEfficiency = pickedValue > 0 ? pickedValue / itemPrice : null;
     }
@@ -159,7 +160,7 @@ export function analyze(data, selected = []) {
     return [...merged].map(([name, qty]) => ({ name, qty }));
   };
   const stepups = (data?.stepups || []).map(stepup => {
-    let cumCost = 0, cumNet = 0, cumValue = 0, cumPicked = 0, cumBroken = false;
+    let cumCost = 0, cumNet = 0, cumValue = 0, cumPicked = 0, cumBroken = false, hasPicked = false;
     const cumQty = new Map();
     const steps = (stepup?.steps || []).map((step, index) => {
       const count = num(step?.count) > 0 ? num(step.count) : 1;
@@ -183,7 +184,7 @@ export function analyze(data, selected = []) {
       const received = new Map();
       items.forEach(item => received.set(item.name, (received.get(item.name) || 0) + item.qty * count));
       bonus.forEach(item => received.set(item.name, (received.get(item.name) || 0) + item.qty));
-      received.forEach((qty, name) => cumQty.set(name, (cumQty.get(name) || 0) + qty));
+      received.forEach((qty, name) => { cumQty.set(name, (cumQty.get(name) || 0) + qty); if (picked.has(name)) hasPicked = true; });
       if (!cumBroken) {
         cumValue += value;
         received.forEach((qty, name) => { if (isPicked(name) && !currency.has(name)) cumPicked += qty * valueOf(name); });
@@ -194,7 +195,7 @@ export function analyze(data, selected = []) {
         efficiency: value != null && netCost > 0 ? value / netCost : null,
         cumCost, cumNet,
         cumEfficiency: cumBroken ? null : cumValue / cumNet,
-        cumPickedEfficiency: cumBroken || !picked.size ? null : (cumPicked > 0 ? cumPicked / cumNet : null),
+        cumPickedEfficiency: cumBroken || !picked.size || !hasPicked ? null : (cumPicked > 0 ? cumPicked / cumNet : null),
         cumGoods: [...cumQty].map(([name, qty]) => ({ name, qty, currency: currency.has(name) }))
       };
     });
