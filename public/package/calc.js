@@ -48,7 +48,16 @@ export function analyze(data, selected = []) {
   const pick = data?.exchangePick || {};
 
   // 1) 기준 개당 가치 추정. 직접 입력·재화 환산·교환으로 정해진 값(fixed)은 그대로 두고, 나머지를 패키지 가격에서 역산한다.
-  const propagate = fixed => {
+  // viaMap: 교환으로 값이 정해진 아이템 → 그 값의 기준이 된 아이템. 어떤 아이템 값이 T에 달려 있으면(교환 사슬 포함),
+  //   그 아이템이 든 패키지에서 거꾸로 T의 값을 구하면 순환(T → 그 아이템 → T)이 되어 값이 엉뚱해지므로 그 후보는 쓰지 않는다.
+  const propagate = (fixed, viaMap = new Map()) => {
+    const dependsOn = (name, target, seen = new Set()) => {
+      const via = viaMap.get(name);
+      if (!via || seen.has(name)) return false;
+      if (via === target) return true;
+      seen.add(name);
+      return dependsOn(via, target, seen);
+    };
     const auto = new Map();
     const valueOf = name => fixed.get(name) ?? auto.get(name);
     for (let round = 0; round < 30; round += 1) {
@@ -60,6 +69,7 @@ export function analyze(data, selected = []) {
           if (fixed.has(target.name)) continue;
           const others = pack.items.filter(item => item !== target);
           if (others.some(item => valueOf(item.name) === undefined)) continue;
+          if (others.some(item => dependsOn(item.name, target.name))) continue;
           const rest = pack.price - others.reduce((sum, item) => sum + item.qty * valueOf(item.name), 0);
           if (rest <= 0) continue;
           const candidate = rest / target.qty;
@@ -89,15 +99,24 @@ export function analyze(data, selected = []) {
     }
     const same = [...next].every(([name, info]) => exchange.get(name)?.value === info.value) && next.size === exchange.size;
     exchange = next;
-    const fixed = new Map(base);
-    exchange.forEach((info, name) => { if (info.value != null) fixed.set(name, info.value); });
-    solved = propagate(fixed);
+    const fixed = new Map(base), viaMap = new Map();
+    exchange.forEach((info, name) => { if (info.value != null) { fixed.set(name, info.value); viaMap.set(name, info.via); } });
+    solved = propagate(fixed, viaMap);
     if (same) break;
   }
   const { auto, valueOf } = solved;
 
   // 2) 패키지별 효율 (재화 환산액을 가격에서 먼저 뺀다)
   const picked = new Set(selected);
+  // 선택한 아이템으로 바꿀 수 있는 아이템(교환 사슬)도 선택한 것으로 센다. 예) 룬 소환서를 고르면 '영웅 특수룬 소환권(= 룬 소환서 1111개)'의 가치도 포함.
+  const isPicked = name => {
+    const seen = new Set();
+    for (let cur = name; cur && !seen.has(cur); cur = exchange.get(cur)?.via) {
+      if (picked.has(cur)) return true;
+      seen.add(cur);
+    }
+    return false;
+  };
   const rows = packs.map(pack => {
     const known = pack.items.every(item => valueOf(item.name) !== undefined);
     const coins = pack.items.filter(item => currency.has(item.name));
@@ -121,7 +140,7 @@ export function analyze(data, selected = []) {
     });
     let pickedValue = null, pickedEfficiency = null;
     if (picked.size && rated) {
-      pickedValue = goods.filter(item => picked.has(item.name)).reduce((sum, item) => sum + item.qty * valueOf(item.name), 0);
+      pickedValue = goods.filter(item => isPicked(item.name)).reduce((sum, item) => sum + item.qty * valueOf(item.name), 0);
       pickedEfficiency = pickedValue > 0 ? pickedValue / itemPrice : null;
     }
     return { ...pack, known, value, efficiency, items, currencyCost, itemPrice, over, hasCurrency: coins.length > 0, pickedValue, pickedEfficiency };
@@ -167,7 +186,7 @@ export function analyze(data, selected = []) {
       received.forEach((qty, name) => cumQty.set(name, (cumQty.get(name) || 0) + qty));
       if (!cumBroken) {
         cumValue += value;
-        received.forEach((qty, name) => { if (picked.has(name) && !currency.has(name)) cumPicked += qty * valueOf(name); });
+        received.forEach((qty, name) => { if (isPicked(name) && !currency.has(name)) cumPicked += qty * valueOf(name); });
       }
       return {
         index: index + 1, name: String(step?.name ?? "").trim(), count, price, cost, coinCost, netCost, items, bonus, unknown,
