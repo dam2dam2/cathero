@@ -93,8 +93,8 @@ async function handlePackages(request, env) {
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
   const row = await env.DB.prepare("SELECT payload, updated_at FROM package_config WHERE id = 1").first();
   return jsonResponse(row
-    ? { ...JSON.parse(row.payload), updatedAt: row.updated_at }
-    : { unit: "", packages: [], itemValues: {}, updatedAt: null });
+    ? { currencies: {}, ...JSON.parse(row.payload), updatedAt: row.updated_at }
+    : { unit: "", packages: [], itemValues: {}, currencies: {}, updatedAt: null });
 }
 
 export default {

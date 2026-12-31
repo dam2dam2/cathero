@@ -36,7 +36,7 @@ function loadStrategySort() {
 }
 const state = {
   page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyBossCount: 10, strategyCenter: [], rivalSumSort: null, strategyView: null, strategySort: loadStrategySort(),
-  basicInfoOpen: false, pkg: { unit: "", packages: [], itemValues: {}, updatedAt: "", dirty: false, saving: false, previewKey: 0 },
+  basicInfoOpen: false, pkg: { unit: "", packages: [], itemValues: {}, currencies: [], updatedAt: "", dirty: false, saving: false, previewKey: 0 },
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
   historySelection: {}, drafts: { attendance: {}, kills: {} },
@@ -1866,6 +1866,7 @@ function applyPackageData(data) {
     items: (pack.items || []).map(item => ({ name: item.name || "", qty: item.qty ?? "" }))
   }));
   pkg.itemValues = { ...(data?.itemValues || {}) };
+  pkg.currencies = Object.entries(data?.currencies || {}).map(([name, rate]) => ({ name, rate }));
   pkg.updatedAt = data?.updatedAt || "";
   pkg.dirty = false;
 }
@@ -1874,8 +1875,22 @@ function packageItemNames() {
   state.pkg.packages.forEach(pack => pack.items.forEach(item => { const name = item.name.trim(); if (name) names.add(name); }));
   return [...names];
 }
+const packageCurrencyNames = () => new Set(state.pkg.currencies.map(coin => coin.name.trim()).filter(Boolean));
+function packageCurrenciesHtml() {
+  const pkg = state.pkg, unit = escapeHtml(pkg.unit || "가격 단위");
+  return `${pkg.currencies.map((coin, ci) => `
+    <div class="pkg-coin-row">
+      <input type="text" list="pkg-item-names" maxlength="80" data-pkg-coin="name" data-ci="${ci}" value="${escapeHtml(coin.name)}" placeholder="재화 이름 (예: 검은 보석)" aria-label="재화 이름">
+      <span class="muted">1개 =</span>
+      <input type="number" step="any" min="0" data-pkg-coin="rate" data-ci="${ci}" value="${escapeHtml(coin.rate)}" placeholder="환산값" aria-label="1개당 환산값">
+      <span class="muted">${unit}</span>
+      <button class="button button-quiet button-small" data-action="remove-package-coin" data-ci="${ci}" type="button" aria-label="재화 삭제">✕</button>
+    </div>`).join("")}
+    <button class="button button-secondary button-small" data-action="add-package-coin" type="button">+ 재화 추가</button>`;
+}
 function packageValuesHtml() {
-  const names = packageItemNames();
+  const coins = packageCurrencyNames();
+  const names = packageItemNames().filter(name => !coins.has(name));
   if (!names.length) return `<div class="empty-state">패키지에 아이템을 입력하면 여기에 나타납니다.</div>`;
   return `<div class="pkg-values">${names.map(name => `<label class="field-label"><span>${escapeHtml(name)}</span>
     <input type="number" step="any" min="0" data-pkg-value="${escapeHtml(name)}" value="${escapeHtml(state.pkg.itemValues[name] ?? "")}" placeholder="자동 계산"></label>`).join("")}</div>`;
@@ -1921,6 +1936,8 @@ function renderPackages() {
         <button class="button button-secondary button-small" data-action="add-package-item" data-pi="${pi}" type="button">+ 아이템 추가</button>
       </div>
     </div></section>`).join("") : `<div class="panel empty-state" style="margin-top:12px">패키지를 추가해 주세요.</div>`}
+    <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>게임 내 재화 환산 (선택)</h2><span class="muted">패키지에 재화(예: 검은 보석)가 함께 들어 있으면, 가격에서 재화 환산액을 먼저 빼고 아이템 개당 가격을 계산합니다. 환율이 바뀌면 여기 값만 고치세요.</span></div>
+      <div class="panel-body pkg-coins" id="pkg-coins-box">${packageCurrenciesHtml()}</div></section>
     <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>아이템 기준 개당 가치 (선택)</h2><span class="muted">비워 두면 가장 싼 단가로 자동 계산합니다. 시세를 알면 직접 입력하세요.</span></div>
       <div class="panel-body" id="pkg-values-box">${packageValuesHtml()}</div></section>
     <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>계산 결과 미리보기</h2><span class="muted">저장한 내용이 공개 페이지에 보이는 모습입니다.</span></div>
@@ -1941,15 +1958,17 @@ async function savePackages() {
   const pkg = state.pkg;
   if (pkg.saving) return;
   const names = new Set(packageItemNames());
+  const currencies = {};
+  for (const coin of pkg.currencies) if (coin.name.trim() && coin.rate !== "" && coin.rate != null) currencies[coin.name.trim()] = number(coin.rate);
   const itemValues = {};
-  for (const [name, value] of Object.entries(pkg.itemValues)) if (names.has(name) && value !== "" && value != null) itemValues[name] = number(value);
+  for (const [name, value] of Object.entries(pkg.itemValues)) if (names.has(name) && !(name in currencies) && value !== "" && value != null) itemValues[name] = number(value);
   pkg.saving = true;
   const status = document.querySelector("#pkg-status");
   if (status) status.textContent = packageStatusText();
   try {
     const saved = await api("/api/manager/packages", {
       method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ unit: pkg.unit, itemValues, packages: pkg.packages.map(pack => ({
+      body: JSON.stringify({ unit: pkg.unit, itemValues, currencies, packages: pkg.packages.map(pack => ({
         id: pack.id, name: pack.name, price: number(pack.price),
         items: pack.items.filter(item => item.name.trim() || number(item.qty)).map(item => ({ name: item.name, qty: number(item.qty) }))
       })) })
@@ -1979,11 +1998,12 @@ pageContent.addEventListener("input", event => {
   if (target.dataset.pkgUnit !== undefined) { pkg.unit = target.value; markPackagesDirty(); }
   else if (target.dataset.pkgField) { const pack = pkg.packages[Number(target.dataset.pi)]; if (pack) { pack[target.dataset.pkgField] = target.value; markPackagesDirty(); } }
   else if (target.dataset.pkgItem) { const item = pkg.packages[Number(target.dataset.pi)]?.items[Number(target.dataset.ii)]; if (item) { item[target.dataset.pkgItem] = target.value; markPackagesDirty(); } }
+  else if (target.dataset.pkgCoin) { const coin = pkg.currencies[Number(target.dataset.ci)]; if (coin) { coin[target.dataset.pkgCoin] = target.value; markPackagesDirty(); } }
   else if (target.dataset.pkgValue !== undefined) { pkg.itemValues[target.dataset.pkgValue] = target.value; markPackagesDirty(); }
 });
 // 아이템 이름을 다 입력(포커스 이동)한 뒤에 목록·기준 가치 칸을 갱신한다. 입력 중에 다시 그리면 커서가 사라진다.
 pageContent.addEventListener("change", event => {
-  if (state.page === "packages" && event.target.dataset.pkgItem === "name") refreshPackageNames();
+  if (state.page === "packages" && (event.target.dataset.pkgItem === "name" || event.target.dataset.pkgCoin === "name")) refreshPackageNames();
 });
 window.addEventListener("beforeunload", event => { if (state.pkg.dirty) { event.preventDefault(); event.returnValue = ""; } });
 
@@ -2020,6 +2040,8 @@ document.addEventListener("click", async event => {
       state.pkg.packages[Number(button.dataset.pi)]?.items.splice(Number(button.dataset.ii), 1);
       markPackagesDirty(); renderPackages(); return;
     }
+    if (action === "add-package-coin") { state.pkg.currencies.push({ name: "", rate: "" }); markPackagesDirty(); renderPackages(); return; }
+    if (action === "remove-package-coin") { state.pkg.currencies.splice(Number(button.dataset.ci), 1); markPackagesDirty(); renderPackages(); return; }
     if (action === "save-packages") { await savePackages(); return; }
     if (action === "copy-absent") {
       await copyText(absentSummaryText(state.strategyView));

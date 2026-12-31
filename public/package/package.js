@@ -29,17 +29,20 @@ function render() {
     return;
   }
   const picking = state.selected.length > 0;
-  const best = result.ranked[0];
+  const many = result.ranked.length > 1; // 하나뿐이면 '추천' 비교가 의미 없다
+  const best = many ? result.ranked[0] : null;
+  const only = result.ranked.length === 1 ? result.ranked[0] : null;
   const unrated = result.rows.filter(row => !row.known);
 
   const chips = result.items.map(item => `<button type="button" class="pkg-chip${state.selected.includes(item.name) ? " on" : ""}" data-pick="${esc(item.name)}" aria-pressed="${state.selected.includes(item.name)}">${esc(item.name)}</button>`).join("");
 
   const rankRows = result.ranked.map((row, index) => {
     const eff = result.key(row);
-    return `<tr class="${index === 0 ? "top" : ""}">
+    return `<tr class="${many && index === 0 ? "top" : ""}">
       <td class="rank">${index + 1}</td>
-      <td class="left"><strong>${esc(row.name || "(이름 없음)")}</strong>${index === 0 ? ` <span class="pkg-badge">추천</span>` : ""}
-        <div class="pkg-contents">${row.items.map(item => `${esc(item.name)} ×${fmt(item.qty, 2)}`).join(" · ")}</div></td>
+      <td class="left"><strong>${esc(row.name || "(이름 없음)")}</strong>${many && index === 0 ? ` <span class="pkg-badge">추천</span>` : ""}
+        <div class="pkg-contents">${row.items.map(item => `${esc(item.name)} ×${fmt(item.qty, 2)}`).join(" · ")}</div>
+        ${row.hasCurrency ? `<div class="pkg-contents coin">재화 환산 ${fmt(row.currencyCost, 2)} ${unit} 제외 → 아이템 값 ${fmt(row.itemPrice, 2)} ${unit}</div>` : ""}</td>
       <td>${fmt(row.price, 2)} ${unit}</td>
       <td class="eff"><b>${eff.toFixed(2)}</b><small class="${eff >= 1 ? "good" : "bad"}">${percent(eff)}</small></td>
     </tr>`;
@@ -60,9 +63,12 @@ function render() {
       <div class="pkg-head"><div><p class="section-kicker">PICK</p><h2>${picking ? "선택한 아이템 기준 추천" : "어떤 패키지가 좋을까"}</h2></div>
         <p class="pkg-hint">${picking ? "선택한 아이템의 가치만 계산합니다." : "필요한 아이템을 누르면 그 아이템 기준으로 다시 순위를 매깁니다."}</p></div>
       <div class="pkg-chips">${chips}${picking ? `<button type="button" class="pkg-chip clear" data-clear="1">선택 해제</button>` : ""}</div>
-      ${best ? `<div class="pkg-best"><span>가장 효율적인 패키지</span><strong>${esc(best.name || "(이름 없음)")}</strong><em>${fmt(best.price, 2)} ${unit} · 효율 ${result.key(best).toFixed(2)}</em></div>` : `<div class="pkg-empty">${picking ? "선택한 아이템이 든 패키지가 없거나 기준 가치를 알 수 없습니다." : "비교할 수 있는 패키지가 없습니다. 기준 가치가 필요합니다."}</div>`}
-      ${best ? `<div class="table-wrap"><table class="pkg-table"><thead><tr><th>순위</th><th class="left">패키지</th><th>가격</th><th>효율</th></tr></thead><tbody>${rankRows}</tbody></table></div>` : ""}
-      ${unrated.length && !picking ? `<p class="pkg-note">기준 가치를 알 수 없어 순위에서 뺀 패키지: ${unrated.map(row => esc(row.name || "(이름 없음)")).join(", ")}</p>` : ""}
+      ${only ? `<div class="pkg-best only"><span>등록된 패키지가 하나라서 비교 없이 개당 가격만 계산합니다.</span></div>` : ""}
+      ${best ? `<div class="pkg-best"><span>가장 효율적인 패키지</span><strong>${esc(best.name || "(이름 없음)")}</strong><em>${fmt(best.price, 2)} ${unit} · 효율 ${result.key(best).toFixed(2)}</em></div>` : result.ranked.length ? "" : `<div class="pkg-empty">${picking ? "선택한 아이템이 든 패키지가 없거나 기준 가치를 알 수 없습니다." : "비교할 수 있는 패키지가 없습니다. 기준 가치가 필요합니다."}</div>`}
+      ${result.currencies.length ? `<p class="pkg-note">재화 환산: ${result.currencies.map(coin => `${esc(coin.name)} 1개 = ${fmt(coin.rate, 3)} ${unit}`).join(" · ")} (가격에서 먼저 뺀 뒤 아이템 값을 계산합니다)</p>` : ""}
+      ${result.rows.some(row => row.over) ? `<p class="pkg-note warn">재화 환산액이 가격 이상이라 계산할 수 없는 패키지: ${result.rows.filter(row => row.over).map(row => esc(row.name || "(이름 없음)")).join(", ")} — 재화 환산값을 확인하세요.</p>` : ""}
+      ${result.ranked.length ? `<div class="table-wrap"><table class="pkg-table"><thead><tr><th>순위</th><th class="left">패키지</th><th>가격</th><th>효율</th></tr></thead><tbody>${rankRows}</tbody></table></div>` : ""}
+      ${unrated.length && !picking ? `<p class="pkg-note">기준 가치를 알 수 없어 순위에서 뺀 패키지: ${unrated.map(row => esc(row.name || "(이름 없음)")).join(", ")} (게임 재화가 들어 있다면 관리 사이트에서 환산값을 등록하세요)</p>` : ""}
     </section>
     <section class="panel pkg-panel">
       <div class="pkg-head"><div><p class="section-kicker">PER ITEM</p><h2>아이템 개당 가격</h2></div>

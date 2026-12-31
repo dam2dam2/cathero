@@ -62,7 +62,16 @@ function cleanPackages(body) {
     if (!Number.isFinite(num) || num < 0) return null;
     itemValues[key] = num;
   }
-  return { unit: text(body.unit, 10), packages, itemValues };
+  const currencies = {};
+  const coins = body.currencies && typeof body.currencies === "object" ? Object.entries(body.currencies) : [];
+  if (coins.length > 50) return null;
+  for (const [name, rate] of coins) {
+    const key = text(name, 80), num = Number(rate);
+    if (!key || rate === "" || rate === null) continue;
+    if (!Number.isFinite(num) || num < 0) return null;
+    currencies[key] = num;
+  }
+  return { unit: text(body.unit, 10), packages, itemValues, currencies };
 }
 
 function jsonResponse(data, status = 200) {
@@ -167,8 +176,8 @@ async function handleManagerApi(request, env, url) {
     await ensurePackageTable(env);
     const row = await env.DB.prepare("SELECT payload, updated_at FROM package_config WHERE id = 1").first();
     return jsonResponse(row
-      ? { ...JSON.parse(row.payload), updatedAt: row.updated_at }
-      : { unit: "", packages: [], itemValues: {}, updatedAt: null });
+      ? { currencies: {}, ...JSON.parse(row.payload), updatedAt: row.updated_at }
+      : { unit: "", packages: [], itemValues: {}, currencies: {}, updatedAt: null });
   }
 
   if (url.pathname === "/api/manager/packages" && request.method === "PUT") {

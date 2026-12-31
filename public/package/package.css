@@ -38,3 +38,7 @@
 .muted { color: var(--muted); }
 @media (max-width: 640px) { .pkg-table { font-size: 14px; } .pkg-table th, .pkg-table td { padding: 8px 6px; } .pkg-best strong { font-size: 20px; } }
 .pkg-panel .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.pkg-contents.coin { color: var(--green-dark); font-weight: 700; }
+.pkg-best.only { background: #fff; border-color: var(--line); }
+.pkg-best.only span { color: #4a5a52; }
+.pkg-note.warn { color: var(--red); font-weight: 700; }
