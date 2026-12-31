@@ -42,3 +42,15 @@
 .pkg-best.only { background: #fff; border-color: var(--line); }
 .pkg-best.only span { color: #4a5a52; }
 .pkg-note.warn { color: var(--red); font-weight: 700; }
+
+/* 패키지명은 임의로 붙인 이름이라 작게, 아이템·수량을 크게 */
+.pkg-goods { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.pkg-good { font-size: 19px; line-height: 1.35; }
+.pkg-good b { font-weight: 800; }
+.pkg-good em { font-style: normal; font-weight: 800; color: var(--green-dark); }
+.pkg-good.coin b, .pkg-good.coin em { font-weight: 600; color: #6b7a72; font-size: 16px; }
+.pkg-name { margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 500; }
+small.pkg-name { margin: 0 0 0 4px; }
+.pkg-offer em { font-style: normal; font-weight: 700; }
+.pkg-offer small { color: var(--muted); font-size: 11px; }
+@media (max-width: 640px) { .pkg-good { font-size: 16px; } }
