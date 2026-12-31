@@ -63,18 +63,18 @@
           <span>서버 격추 추가점수</span>
           <input id="server-bonus" type="number" step="any" value="6" inputmode="decimal">
         </label>
-        <p class="helper-text">각 길드원별 프로필 점수와 격전지 전용 격추 수를 입력하세요. 서버 추가점수는 계산에 자동 반영됩니다.</p>
-
-        <div class="member-labels" aria-hidden="true">
-          <span>① 이름</span><span>② 프로필 점수</span><span>③ 격전지 전용 격추</span><span></span>
-        </div>
-        <div id="member-editor" class="member-grid"></div>
+        <p class="helper-text">각 길드원별 프로필 점수와 격전지 전용 격추 수를 입력하세요. 서버 추가점수는 계산에 자동 반영됩니다. 길드원은 프로필 점수 + 격전지 전용 격추가 높은 순으로 자동 정렬되며, 📌로 하단 고정한 사람(길드원이 아닌 사람 등)은 정렬하지 않고 맨 아래에 둡니다.</p>
 
         <div class="roster-actions">
           <button id="add-member" class="button button-secondary" type="button"><span aria-hidden="true">＋</span> 길드원 추가</button>
           <button id="save-members" class="button button-primary" type="button"><span aria-hidden="true">↥</span> 길드원 정보 저장</button>
           <span id="save-status" class="save-status" role="status">불러오는 중…</span>
         </div>
+
+        <div class="member-labels" aria-hidden="true">
+          <span>① 이름</span><span>② 프로필 점수</span><span>③ 격전지 전용 격추</span><span>고정</span><span></span>
+        </div>
+        <div id="member-editor" class="member-grid"></div>
       </section>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
     </main>

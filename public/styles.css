@@ -118,7 +118,7 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 
 .member-labels, .member-card {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 1.1fr) 34px;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 1.1fr) 34px 34px;
   gap: 9px;
 }
 .member-labels { padding: 0 11px 8px; color: var(--muted); font-size: 11px; font-weight: 700; }
@@ -148,7 +148,7 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 }
 .icon-button:hover { background: #f7e9e7; color: var(--red); }
 
-.roster-actions { display: flex; align-items: center; gap: 9px; margin-top: 17px; }
+.roster-actions { display: flex; align-items: center; gap: 9px; margin: 0 0 16px; }
 .button {
   display: inline-flex;
   min-height: 39px;
@@ -273,7 +273,7 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
   h1 { font-size: 22px; }
   .roster-panel { padding: 19px 14px 15px; }
   .server-bonus-field { align-items: flex-start; flex-direction: column; gap: 8px; margin-top: 17px; font-size: 14px; }
-  .member-labels, .member-card { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.8fr) minmax(0, 1fr) 30px; gap: 6px; }
+  .member-labels, .member-card { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.8fr) minmax(0, 1fr) 28px 30px; gap: 6px; }
   .member-labels { padding: 0 8px 7px; font-size: 9px; }
   .member-card { padding: 7px; }
   .member-card input { height: 36px; padding: 0 7px; font-size: 12px; }
@@ -294,3 +294,8 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
   .member-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .member-labels { width: calc((100% - 7px) / 2); }
 }
+.pin-button { display: grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 6px; background: transparent; cursor: pointer; font-size: 16px; filter: grayscale(1); opacity: .4; }
+.pin-button:hover { opacity: .8; }
+.pin-button.active { filter: none; opacity: 1; background: #fff3d6; }
+.member-card.pinned { background: #fffaf0; border-style: dashed; }
+@media (max-width: 640px) { .pin-button { width: 28px; } }
