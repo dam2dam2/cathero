@@ -202,7 +202,7 @@ export function analyze(data, selected = []) {
       return {
         kind: "stepup", packId: stepup.id, packName: stepup.name || "스텝업",
         label: step.index === last.index ? `전체 ${stepup.steps.length}단계` : `${step.index}단계까지`,
-        qty: got.qty, unit: v / step.cumEfficiency, single: false
+        qty: got.qty, unit: v / step.cumEfficiency, single: false, goods: step.cumGoods
       };
     }).filter(Boolean);
   });
@@ -211,7 +211,8 @@ export function analyze(data, selected = []) {
       ...rows
         .map(row => ({ pack: row, item: row.items.find(item => item.name === name) }))
         .filter(entry => entry.item && entry.item.unit != null && entry.pack.price > 0)
-        .map(entry => ({ kind: "package", packId: entry.pack.id, packName: entry.pack.name, qty: entry.item.qty, unit: entry.item.unit, single: entry.pack.items.length === 1 })),
+        .map(entry => ({ kind: "package", packId: entry.pack.id, packName: entry.pack.name, qty: entry.item.qty, unit: entry.item.unit, single: entry.pack.items.length === 1,
+          goods: entry.pack.items.map(item => ({ name: item.name, qty: item.qty, currency: currency.has(item.name) })) })),
       ...stepOffers(name)
     ].sort((a, b) => a.unit - b.unit);
     return {

@@ -413,3 +413,5 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .step-head .field-label input[type=number] { width: 110px; }
 .step-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
 .step-sub { margin-bottom: 6px; color: #59665e; font-size: 12px; font-weight: 750; }
+.th-sort { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 800; color: inherit; cursor: pointer; }
+.th-sort:hover { color: var(--green-dark); }

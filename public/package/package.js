@@ -47,12 +47,14 @@ function render() {
     </tr>`;
   }).join("");
 
+  // 구성: 패키지명 대신 아이템과 수량으로 보여 준다(스텝업은 표시와 단계만 덧붙인다).
+  const composition = offer => `${offer.kind === "stepup" ? `<span class="pkg-tag step">스텝업</span> <small>${esc(offer.label)}</small> ` : ""}<span class="pkg-comp">${(offer.goods || []).map(g => `<span class="pkg-comp-item${g.currency ? " coin" : ""}"><b>${esc(g.name)}</b> ${fmt(g.qty, 2)}개</span>`).join('<span class="pkg-plus">+</span>')}</span>`;
   const itemRows = result.items.map(item => {
-    const offers = item.offers.map((offer, i) => `<span class="pkg-offer${i === 0 ? " first" : ""}"><em>${fmt(offer.qty, 2)}개</em> <b>${fmt(offer.unit, 2)}</b> <small>${offer.kind === "stepup" ? `<span class="pkg-tag step">스텝업</span> ${esc(offer.packName)} ${esc(offer.label)}` : esc(offer.packName || "(이름 없음)")}</small>${offer.single ? "" : "<sup>*</sup>"}</span>`).join("");
+    const offers = item.offers.map((offer, i) => `<span class="pkg-offer${i === 0 ? " first" : ""}"><b>${fmt(offer.unit, 2)}</b> ${composition(offer)}${offer.single ? "" : "<sup>*</sup>"}</span>`).join("");
     return `<tr>
       <td class="left"><strong>${esc(item.name)}</strong>${item.exchange ? `<div class="pkg-exch">${item.exchange.options.map(option => `<span class="${option.to === item.exchange.via && option.value != null ? "used" : ""}">${esc(item.name)} ${fmt(option.fromQty, 2)}개 → ${esc(option.to)} ${fmt(option.toQty, 2)}개${option.value != null ? ` (개당 ${fmt(option.value, 2)} ${unit})` : " (가치 모름)"}</span>`).join("")}<small>${item.exchange.via ? `교환 기준: ${esc(item.exchange.via)}` : "교환 대상의 가치를 몰라 계산하지 못했습니다"}</small></div>` : ""}</td>
       <td>${item.best ? `<b class="unit">${fmt(item.best.unit, 2)}</b> ${unit}` : "-"}</td>
-      <td class="left">${item.best ? `<b>${fmt(item.best.qty, 2)}개</b> <small class="pkg-name">${item.best.kind === "stepup" ? `<span class="pkg-tag step">스텝업</span> ${esc(item.best.packName)} ${esc(item.best.label)}` : esc(item.best.packName || "(이름 없음)")}</small>` : "<span class=\"muted\">기준 부족</span>"}</td>
+      <td class="left">${item.best ? composition(item.best) : "<span class=\"muted\">기준 부족</span>"}</td>
       <td class="left offers">${offers || ""}</td>
     </tr>`;
   }).join("");

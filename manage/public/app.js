@@ -36,7 +36,7 @@ function loadStrategySort() {
 }
 const state = {
   page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyBossCount: 10, strategyCenter: [], rivalSumSort: null, strategyView: null, strategySort: loadStrategySort(),
-  basicInfoOpen: false, pkg: { unit: "", packages: [], itemValues: {}, currencies: [], exchanges: [], exchangePick: {}, updatedAt: "", dirty: false, saving: false, previewKey: 0, draft: null, editingId: null, showList: false, stepups: [], stepDraft: null, stepEditingId: null, showStepList: false },
+  basicInfoOpen: false, pkg: { unit: "", packages: [], itemValues: {}, currencies: [], exchanges: [], exchangePick: {}, updatedAt: "", dirty: false, saving: false, previewKey: 0, draft: null, editingId: null, showList: false, listSort: null, stepups: [], stepDraft: null, stepEditingId: null, showStepList: false },
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
   historySelection: {}, drafts: { attendance: {}, kills: {} },
@@ -1918,9 +1918,17 @@ function packageListHtml() {
   const pkg = state.pkg, unit = escapeHtml(pkg.unit);
   if (!pkg.showList) return "";
   if (!pkg.packages.length) return `<div class="panel empty-state" style="margin-top:12px">등록된 패키지가 없습니다.</div>`;
+  // 이름 순 정렬은 보이는 순서만 바꾼다(저장 순서·수정/복제/삭제 대상은 그대로). 이름이 없는 패키지는 맨 뒤로 보낸다.
+  const order = pkg.packages.map((pack, pi) => pi);
+  if (pkg.listSort) order.sort((a, b) => {
+    const x = pkg.packages[a].name.trim(), y = pkg.packages[b].name.trim();
+    if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1);
+    return x.localeCompare(y, "ko") * (pkg.listSort === "asc" ? 1 : -1);
+  });
+  const mark = pkg.listSort === "asc" ? " ▲" : pkg.listSort === "desc" ? " ▼" : "";
   return `<section class="panel" style="margin-top:12px"><div class="panel-header"><h2>등록된 패키지 전체 목록 (${pkg.packages.length}개)</h2></div>
-    <div class="table-wrap"><table class="record-table pkg-list"><thead><tr><th>이름</th><th>가격</th><th>구성</th><th></th></tr></thead><tbody>
-    ${pkg.packages.map((pack, pi) => `<tr class="${pack.id === pkg.editingId ? "row-highlight" : ""}"><td class="name-cell">${escapeHtml(pack.name || "(이름 없음)")}${pack.id === pkg.editingId ? ` <span class="chip">수정 중</span>` : ""}</td><td>${escapeHtml(pack.price)} ${unit}</td><td class="name-cell pkg-list-items">${packageSummary(pack)}</td>
+    <div class="table-wrap"><table class="record-table pkg-list"><thead><tr><th><button class="th-sort" data-action="sort-package-list" type="button" title="이름 순 정렬 (오름차순 → 내림차순 → 해제)">이름${mark || " ↕"}</button></th><th>가격</th><th>구성</th><th></th></tr></thead><tbody>
+    ${order.map(pi => [pkg.packages[pi], pi]).map(([pack, pi]) => `<tr class="${pack.id === pkg.editingId ? "row-highlight" : ""}"><td class="name-cell">${escapeHtml(pack.name || "(이름 없음)")}${pack.id === pkg.editingId ? ` <span class="chip">수정 중</span>` : ""}</td><td>${escapeHtml(pack.price)} ${unit}</td><td class="name-cell pkg-list-items">${packageSummary(pack)}</td>
       <td class="pkg-list-actions"><button class="button button-secondary button-small" data-action="edit-package" data-pi="${pi}" type="button">수정</button>
       <button class="button button-secondary button-small" data-action="copy-package" data-pi="${pi}" type="button">복제</button>
       <button class="button button-danger button-small" data-action="remove-package" data-pi="${pi}" type="button">삭제</button></td></tr>`).join("")}
@@ -2201,6 +2209,7 @@ document.addEventListener("click", async event => {
       }
       return;
     }
+    if (action === "sort-package-list") { const pkg = state.pkg; pkg.listSort = pkg.listSort === null ? "asc" : pkg.listSort === "asc" ? "desc" : null; renderPackages(); return; }
     if (action === "toggle-package-list") { state.pkg.showList = !state.pkg.showList; renderPackages(); return; }
     if (action === "register-package") {
       const pkg = state.pkg, draft = pkg.draft;

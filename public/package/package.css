@@ -74,3 +74,9 @@ small.pkg-name { margin: 0 0 0 4px; }
 .pkg-stepup[open] > summary::before { content: "▾"; }
 .pkg-stepup .pkg-sum { margin-left: auto; color: var(--green-dark); font-size: 13px; font-weight: 800; }
 .pkg-stepup > .pkg-hint, .pkg-stepup > .pkg-summary, .pkg-stepup > .table-wrap { margin: 0 16px 14px; }
+.pkg-offer { display: block; white-space: normal; margin: 3px 0; }
+.pkg-comp-item { font-size: 14px; }
+.pkg-comp-item b { font-weight: 800; }
+.pkg-comp-item.coin { color: var(--blue); }
+td.left .pkg-comp { font-size: 15px; }
+.pkg-table td.left.offers .pkg-offer > b { display: inline-block; min-width: 54px; }
