@@ -19,6 +19,7 @@ const state = {
   members: initialMembers,
   serverBonus: 6,
   selected: new Set(),
+  adding: null, // 새로 등록 중인 길드원 입력(등록을 누르기 전까지 목록에 넣지 않는다)
   bossHp: 500000,
   safety: 101,
   toastTimer: null
@@ -56,12 +57,46 @@ function orderedMembers() {
   return [...sorted, ...state.members.filter(member => member.pinned)];
 }
 
+// 길드원 추가: 목록 맨 위에 새로 등록할 칸을 열고, '등록'을 누르면 길드원 목록에 넣어 점수 순으로 정렬한다.
+function buildNewMemberCard() {
+  const draft = state.adding;
+  const card = document.createElement("div");
+  card.className = "member-card new-member";
+  card.dataset.id = "__new";
+  const nameInput = makeInput("text", "새 길드원 이름", draft.name, event => { draft.name = event.currentTarget.value; }, "member-name");
+  nameInput.maxLength = 80; nameInput.dataset.field = "name"; nameInput.setAttribute("aria-label", "새 길드원 이름");
+  const scoreInput = makeInput("number", "프로필 점수", draft.bonus === 0 ? "" : draft.bonus, event => { draft.bonus = Number(event.currentTarget.value) || 0; });
+  scoreInput.dataset.field = "bonus"; scoreInput.setAttribute("aria-label", "새 길드원 프로필 점수");
+  const killsInput = makeInput("number", "격전지 전용 격추", draft.battleBonus === 0 ? "" : draft.battleBonus, event => { draft.battleBonus = Number(event.currentTarget.value) || 0; });
+  killsInput.dataset.field = "battleBonus"; killsInput.setAttribute("aria-label", "새 길드원 격전지 전용 격추");
+  const submit = document.createElement("button");
+  submit.type = "button"; submit.className = "button button-primary new-member-submit"; submit.textContent = "등록";
+  submit.addEventListener("click", registerNewMember);
+  const cancel = document.createElement("button");
+  cancel.type = "button"; cancel.className = "icon-button"; cancel.textContent = "×"; cancel.title = "등록 취소"; cancel.setAttribute("aria-label", "새 길드원 등록 취소");
+  cancel.addEventListener("click", () => { state.adding = null; renderEditor(); });
+  card.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); registerNewMember(); } });
+  card.append(nameInput, scoreInput, killsInput, submit, cancel);
+  return card;
+}
+
+function registerNewMember() {
+  const draft = state.adding;
+  if (!draft) return;
+  if (!draft.name.trim()) { showToast("이름을 입력하세요."); editor.querySelector('.new-member [data-field="name"]')?.focus(); return; }
+  state.members.push({ id: crypto.randomUUID(), name: draft.name.trim(), bonus: draft.bonus, battleBonus: draft.battleBonus, pinned: false });
+  state.adding = null;
+  render();
+  showToast("길드원을 등록했습니다. 아래 '길드원 정보 저장'을 눌러 공용 저장소에 저장하세요.");
+}
+
 let editorDirty = false;
 function renderEditor() {
   // 다시 그리기 전에 포커스된 입력칸을 기억해 두었다가 되돌린다.
   const active = document.activeElement;
   const focusKey = active && editor.contains(active) ? { id: active.closest(".member-card")?.dataset.id, field: active.dataset.field } : null;
   editor.replaceChildren();
+  if (state.adding) editor.append(buildNewMemberCard());
 
   orderedMembers().forEach(member => {
     const card = document.createElement("div");
@@ -122,6 +157,7 @@ function renderEditor() {
       member.pinned = !member.pinned;
       renderEditor();
       renderParticipants();
+      saveMembers(member.pinned ? "하단 고정을 모두에게 적용했습니다." : "하단 고정을 해제했습니다. (모두에게 적용)"); // 공용 저장소에 바로 저장해 같은 사이트를 보는 모두에게 반영
     });
     card.classList.toggle("pinned", Boolean(member.pinned));
 
@@ -270,7 +306,7 @@ async function loadMembers() {
   render();
 }
 
-async function saveMembers() {
+async function saveMembers(note = "") {
   const config = {
     members: state.members,
     serverBonus: Number(serverBonusInput.value) || 0
@@ -287,7 +323,7 @@ async function saveMembers() {
     if (!response.ok) throw new Error("공용 저장 실패");
     saveStatus.textContent = `공용 저장 완료 · ${new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`;
     saveStatus.dataset.state = "ok";
-    showToast("길드원 정보가 공용 저장소에 저장되었습니다.");
+    showToast(note || "길드원 정보가 공용 저장소에 저장되었습니다.");
   } catch {
     saveStatus.textContent = "브라우저에만 저장됨 · Cloudflare D1 연결을 확인하세요";
     saveStatus.dataset.state = "error";
@@ -297,10 +333,9 @@ async function saveMembers() {
 }
 
 document.querySelector("#add-member").addEventListener("click", () => {
-  const member = { id: crypto.randomUUID(), name: "", bonus: 0, battleBonus: 0, pinned: false };
-  state.members.push(member);
-  render();
-  editor.lastElementChild?.querySelector("input")?.focus(); // 점수가 0인 새 길드원은 정렬상 고정되지 않은 사람들 중 맨 아래에 놓인다
+  if (!state.adding) state.adding = { name: "", bonus: 0, battleBonus: 0 };
+  renderEditor();
+  editor.querySelector('.new-member [data-field="name"]')?.focus();
 });
 
 document.querySelector("#save-members").addEventListener("click", saveMembers);
