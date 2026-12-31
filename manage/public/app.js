@@ -1881,7 +1881,7 @@ const packageDraftHasContent = () => { const d = state.pkg.draft; return !!d && 
 function packageSummary(pack) { return pack.items.filter(item => item.name.trim()).map(item => `${escapeHtml(item.name)} ×${escapeHtml(item.qty)}`).join(" · "); }
 function packageDraftHtml() {
   const pkg = state.pkg, draft = pkg.draft ||= newPackageDraft(), editing = !!pkg.editingId;
-  return `<section class="panel pkg-card" style="margin-top:12px"><div class="panel-header"><h2>${editing ? `패키지 수정 중${draft.name ? ` · ${escapeHtml(draft.name)}` : ""}` : "새 패키지 등록"}</h2><span class="muted">${editing ? "수정을 마치면 '수정 완료'를 누르세요." : "입력하고 '등록'을 누르면 목록에 저장됩니다. 등록된 패키지는 이 칸에서 빠집니다."}</span></div>
+  return `<section class="panel pkg-card" style="margin-top:12px"><div class="panel-header"><h2>${editing ? `패키지 수정 중${draft.name ? ` · ${escapeHtml(draft.name)}` : ""}` : "새 패키지 등록"}</h2></div>
     <div class="panel-body">
       <div class="pkg-card-head">
         <label class="field-label">패키지 이름<input type="text" maxlength="80" data-draft-field="name" value="${escapeHtml(draft.name)}" placeholder="예: 성장 패키지"></label>
@@ -1946,19 +1946,18 @@ function renderPackages() {
     <section class="panel"><div class="panel-body">
       <div class="toolbar"><div class="toolbar-left">
         <label class="field-label pkg-unit">가격 단위<input type="text" maxlength="10" data-pkg-unit value="${escapeHtml(pkg.unit)}" placeholder="원, 다이아 등"></label>
-        <button class="button button-secondary" data-action="toggle-package-list" type="button">${pkg.showList ? "목록 닫기" : `전체 목록 보기 (${pkg.packages.length})`}</button>
       </div><div class="toolbar-right">
         <span class="muted" id="pkg-status">${packageStatusText()}</span>
         <a class="button button-secondary" href="${PUBLIC_PACKAGE_URL}" target="_blank" rel="noopener">공개 페이지 열기 ↗</a>
+        <button class="button button-secondary" data-action="toggle-package-list" type="button">${pkg.showList ? "목록 닫기" : `전체 목록 보기 (${pkg.packages.length})`}</button>
         <button class="button button-primary" data-action="save-packages" type="button" ${pkg.saving ? "disabled" : ""}>저장</button>
       </div></div>
-      <p class="muted pkg-help">위 '새 패키지 등록' 칸에 이름·가격·아이템을 입력하고 '등록'하세요. 등록·수정·삭제는 바로 저장되어 공개 사이트에 반영됩니다. 같은 이름의 아이템끼리 비교합니다. 가격 단위·재화·기준 가치를 바꾼 뒤에는 '저장'을 눌러 주세요.</p>
+      <div class="pkg-coin-block"><div class="pkg-coin-title"><strong>게임 내 재화 환산 (선택)</strong></div>
+        <div class="pkg-coins" id="pkg-coins-box">${packageCurrenciesHtml()}</div></div>
     </div></section>
     <datalist id="pkg-item-names">${packageItemNames(true).map(name => `<option value="${escapeHtml(name)}"></option>`).join("")}</datalist>
-    ${packageDraftHtml()}
     ${packageListHtml()}
-    <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>게임 내 재화 환산 (선택)</h2><span class="muted">패키지에 재화(예: 검은 보석)가 함께 들어 있으면, 가격에서 재화 환산액을 먼저 빼고 아이템 개당 가격을 계산합니다. 환율이 바뀌면 여기 값만 고치세요.</span></div>
-      <div class="panel-body pkg-coins" id="pkg-coins-box">${packageCurrenciesHtml()}</div></section>
+    ${packageDraftHtml()}
     <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>아이템 기준 개당 가치 (선택)</h2><span class="muted">비워 두면 가장 싼 단가로 자동 계산합니다. 시세를 알면 직접 입력하세요.</span></div>
       <div class="panel-body" id="pkg-values-box">${packageValuesHtml()}</div></section>
     <section class="panel" style="margin-top:12px"><div class="panel-header"><h2>계산 결과 미리보기</h2><span class="muted">저장한 내용이 공개 페이지에 보이는 모습입니다.</span></div>

@@ -402,3 +402,6 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .pkg-list-items { white-space: normal !important; color: #4a5a52; }
 .pkg-list-actions { white-space: nowrap; text-align: right !important; }
 .pkg-list-actions .button { margin-left: 4px; }
+.pkg-coin-block { margin-top: 14px; padding-top: 12px; border-top: 1px solid #edf0ed; }
+.pkg-coin-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; font-size: 13px; }
+.pkg-coin-title .muted { font-size: 12px; }
