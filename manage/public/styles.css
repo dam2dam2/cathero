@@ -416,3 +416,5 @@ tr.grp-5:not(.row-highlight) td { background: #ececec; }
 .th-sort { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 800; color: inherit; cursor: pointer; }
 .th-sort:hover { color: var(--green-dark); }
 .pkg-show { display:flex; align-items:center; gap:6px; }
+.pkg-step-detail > td { background: #f7f9f8; padding: 8px 12px; }
+.pkg-step-table td.left, .pkg-step-table th.left { text-align: left; }

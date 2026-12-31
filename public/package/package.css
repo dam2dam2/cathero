@@ -80,3 +80,5 @@ small.pkg-name { margin: 0 0 0 4px; }
 .pkg-comp-item.coin { color: var(--blue); }
 td.left .pkg-comp { font-size: 15px; }
 .pkg-table td.left.offers .pkg-offer > b { display: inline-block; min-width: 54px; }
+.pkg-table td.unitcol { font-size: 0.9rem; white-space: nowrap; }
+.pkg-unitline b { font-weight: 700; }

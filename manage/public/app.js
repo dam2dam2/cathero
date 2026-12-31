@@ -36,7 +36,7 @@ function loadStrategySort() {
 }
 const state = {
   page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyBossCount: 10, strategyCenter: [], rivalSumSort: null, strategyView: null, strategySort: loadStrategySort(),
-  basicInfoOpen: false, pkg: { unit: "", packages: [], itemValues: {}, currencies: [], exchanges: [], exchangePick: {}, hiddenItems: [], updatedAt: "", dirty: false, saving: false, previewKey: 0, draft: null, editingId: null, showList: false, listSort: null, stepups: [], stepDraft: null, stepEditingId: null, showStepList: false },
+  basicInfoOpen: false, pkg: { unit: "", packages: [], itemValues: {}, currencies: [], exchanges: [], exchangePick: {}, hiddenItems: [], updatedAt: "", dirty: false, saving: false, previewKey: 0, draft: null, editingId: null, showList: false, listSort: null, stepups: [], openSteps: [], stepDraft: null, stepEditingId: null, showStepList: false },
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
   historySelection: {}, drafts: { attendance: {}, kills: {} },
@@ -2033,6 +2033,20 @@ function stepupDraftHtml() {
       <button class="button button-secondary" data-action="add-step" type="button" style="margin-top:10px">+ 단계 추가</button>
     </div></section>`;
 }
+function stepupDetailHtml(stepup, unit) {
+  const list = items => items.length ? items.map(item => `<b>${escapeHtml(item.name)}</b> ${escapeHtml(formatNumber(number(item.qty)))}개`).join(" + ") : "-";
+  let cumCost = 0;
+  const rows = stepup.steps.map((step, index) => {
+    const count = number(step.count) || 1, cost = number(step.price) * count;
+    cumCost += cost;
+    return `<tr><td>${index + 1}단계${step.name ? `<br><small class="muted">${escapeHtml(step.name)}</small>` : ""}</td>
+      <td>${escapeHtml(formatNumber(number(step.price)))} ${unit} × ${escapeHtml(formatNumber(count))}</td>
+      <td>${escapeHtml(formatNumber(cost))} ${unit}</td><td>${escapeHtml(formatNumber(cumCost))} ${unit}</td>
+      <td class="left">${list(step.items.filter(item => item.name.trim()))}</td>
+      <td class="left">${list(step.bonus.filter(item => item.name.trim()))}</td></tr>`;
+  }).join("");
+  return `<table class="record-table pkg-step-table"><thead><tr><th>단계</th><th>가격 × 횟수</th><th>단계 비용</th><th>누적 비용</th><th>패키지 구성 (1개당)</th><th>보너스</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
 function stepupListHtml() {
   const pkg = state.pkg, unit = escapeHtml(pkg.unit);
   if (!pkg.showStepList) return "";
@@ -2041,9 +2055,10 @@ function stepupListHtml() {
     <div class="table-wrap"><table class="record-table pkg-list"><thead><tr><th>스텝업명</th><th>단계</th><th>총 비용</th><th></th></tr></thead><tbody>
     ${pkg.stepups.map((stepup, ui) => `<tr class="${stepup.id === pkg.stepEditingId ? "row-highlight" : ""}"><td class="name-cell">${escapeHtml(stepup.name || "(이름 없음)")}${stepup.id === pkg.stepEditingId ? ` <span class="chip">수정 중</span>` : ""}</td>
       <td>${stepup.steps.length}단계</td><td>${escapeHtml(formatNumber(stepup.steps.reduce((sum, step) => sum + number(step.price) * (number(step.count) || 1), 0)))} ${unit}</td>
-      <td class="pkg-list-actions"><button class="button button-secondary button-small" data-action="edit-stepup" data-ui="${ui}" type="button">수정</button>
+      <td class="pkg-list-actions"><button class="button button-secondary button-small" data-action="toggle-stepup-detail" data-ui="${ui}" type="button">${pkg.openSteps.includes(stepup.id) ? "접기" : "펼치기"}</button>
+      <button class="button button-secondary button-small" data-action="edit-stepup" data-ui="${ui}" type="button">수정</button>
       <button class="button button-secondary button-small" data-action="copy-stepup" data-ui="${ui}" type="button">복제</button>
-      <button class="button button-danger button-small" data-action="remove-stepup" data-ui="${ui}" type="button">삭제</button></td></tr>`).join("")}
+      <button class="button button-danger button-small" data-action="remove-stepup" data-ui="${ui}" type="button">삭제</button></td></tr>${pkg.openSteps.includes(stepup.id) ? `<tr class="pkg-step-detail"><td colspan="4">${stepupDetailHtml(stepup, unit)}</td></tr>` : ""}`).join("")}
     </tbody></table></div></section>`;
 }
 function renderPackages() {
@@ -2170,6 +2185,11 @@ document.addEventListener("click", async event => {
   if (!button) return;
   const action = button.dataset.action;
   try {
+    if (action === "toggle-stepup-detail") {
+      const id = state.pkg.stepups[Number(button.dataset.ui)]?.id;
+      if (id) state.pkg.openSteps = state.pkg.openSteps.includes(id) ? state.pkg.openSteps.filter(x => x !== id) : [...state.pkg.openSteps, id];
+      renderPackages(); return;
+    }
     if (action === "toggle-stepup-list") { state.pkg.showStepList = !state.pkg.showStepList; renderPackages(); return; }
     if (action === "add-step") { state.pkg.stepDraft.steps.push(newStepRow()); renderPackages(); return; }
     if (action === "remove-step") { const steps = state.pkg.stepDraft.steps; if (steps.length > 1) steps.splice(Number(button.dataset.si), 1); renderPackages(); return; }
