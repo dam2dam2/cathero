@@ -31,11 +31,11 @@ function loadStrategySort() {
     const raw = localStorage.getItem("cathero-manager-strategy-sort");
     if (raw === null) return { key: "remain", dir: "desc" };
     const v = JSON.parse(raw);
-    return v && ["remain", "remainScore", "used", "currentSeconds"].includes(v.key) && ["asc", "desc"].includes(v.dir) ? v : null;
+    return v && ["remain", "remainScore", "used", "currentSeconds", "currentScore"].includes(v.key) && ["asc", "desc"].includes(v.dir) ? v : null;
   } catch { return { key: "remain", dir: "desc" }; }
 }
 const state = {
-  page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyBossCount: 10, strategyCenter: [], rivalSumSort: null, strategyView: null, strategySort: loadStrategySort(),
+  page: "strategy", members: [], strategyTimes: {}, strategyBoss: 1, strategyBossCount: 10, strategyRegions: {}, rivalSumSort: null, strategyView: null, strategySort: loadStrategySort(),
   basicInfoOpen: false, pkg: { unit: "", packages: [], itemValues: {}, currencies: [], exchanges: [], exchangePick: {}, hiddenItems: [], updatedAt: "", dirty: false, saving: false, previewKey: 0, draft: null, editingId: null, showList: false, listSort: null, stepups: [], openSteps: [], stepDraft: null, stepEditingId: null, showStepList: false },
   lastImportAt: localStorage.getItem("cathero-manager-last-kills-import") || "",
   snapshots: Object.fromEntries(snapshotKinds.map(kind => [kind, []])),
@@ -119,7 +119,8 @@ function normalizeMember(member, index) {
     id: String(member.id || makeId()), name: String(member.name || `길드원 ${index + 1}`),
     profileKills: number(member.profileKills), regionKills: number(member.regionKills),
     totalMin: number(member.totalMin ?? 20), totalSec: number(member.totalSec),
-    tickets: number(member.tickets)
+    tickets: number(member.tickets),
+    ...(member.regions ? { regions: memberRegions(member) } : {})
   };
 }
 
@@ -154,7 +155,7 @@ async function saveDraftNow() {
   if (page === "strategy") {
     if (state.strategyView) return showToast("이전 기록 열람 중에는 임시저장할 수 없습니다.");
     await api("/api/manager/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ members: state.members }) });
-    await putDraft("strategy", { boss: state.strategyBoss, times: state.strategyTimes, center: state.strategyCenter, bossCount: state.strategyBossCount });
+    await putDraft("strategy", { boss: state.strategyBoss, times: state.strategyTimes, regions: state.strategyRegions, bossCount: state.strategyBossCount });
   } else {
     const draft = getDraft(page);
     if (!draft || state.historySelection[page]) return showToast("이전 기록 열람 중에는 임시저장할 수 없습니다.");
@@ -175,7 +176,7 @@ async function loadDraftFor(kind) {
   if (kind === "strategy") {
     state.strategyTimes = draft.payload.times || {};
     state.strategyBoss = draft.payload.boss || 1;
-    state.strategyCenter = Array.isArray(draft.payload.center) ? draft.payload.center.map(String) : [];
+    state.strategyRegions = bossRegionsFrom(draft.payload);
     state.strategyBossCount = clampBossCount(draft.payload.bossCount);
   } else { setDraft(kind, draft.payload); sync.saved[kind] = JSON.stringify(draft.payload); }
   return true;
@@ -289,21 +290,32 @@ const MIN_BOSSES = 10, MAX_BOSSES = 20;
 const clampBossCount = value => Math.min(MAX_BOSSES, Math.max(MIN_BOSSES, Math.round(number(value)) || MIN_BOSSES));
 const bossRange = count => Array.from({ length: clampBossCount(count) }, (_, index) => index + 1);
 const strategyBossCount = () => clampBossCount(state.strategyView?.payload?.bossCount ?? state.strategyBossCount);
-// 보스 페이지별로 '지역 격추 제외'를 체크하면 그 보스는 지역 격추를 뺀 격추점((100 + 프로필 + 6) × 1.09 × 10)으로 계산한다. (저장 키는 기존 호환을 위해 center)
-const strategyCenterList = () => (state.strategyView?.payload?.center || state.strategyCenter || []).map(String).filter(key => key !== "mob");
-const bossFactor = (member, boss, center) => (100 + number(member.profileKills) + (center.includes(String(boss)) ? 0 : number(member.regionKills)) + 6) * 1.09 * 10;
-function scoreMember(member, times, boss, center = strategyCenterList()) {
+const KILL_CATS = [["pirate", "해적"], ["cat", "고양이"], ["wolf", "늑대"], ["food", "음식"]];
+// 지역 격추는 해적·고양이·늑대·음식 4가지이며, 보스마다 지역을 골라 그 지역의 격추로 계산한다. 중앙은 지역 격추를 더하지 않는다.
+// 지역을 고르지 않은 보스와 아직 쓰지 않은 남은 시간은 4개 지역의 평균으로 계산한다.
+const BOSS_REGIONS = [...KILL_CATS, ["center", "중앙(지역 격추 X)"]];
+const regionLabel = region => (region === "center" ? "중앙" : KILL_CATS.find(([key]) => key === region)?.[1] || "");
+// 지역별 값이 없는 예전 참가자 정보·전략 기록은 지역 격추 하나(regionKills)를 4개 지역에 똑같이 쓴다.
+const memberRegions = member => Object.fromEntries(KILL_CATS.map(([key]) => [key, number(member.regions ? member.regions[key] : member.regionKills)]));
+const regionAverage = member => Object.values(memberRegions(member)).reduce((sum, value) => sum + value, 0) / KILL_CATS.length;
+// 예전 기록의 '지역 격추 제외'(center) 체크는 중앙으로 바꿔 읽는다.
+const bossRegionsFrom = payload => (payload?.regions ? { ...payload.regions } : Object.fromEntries((payload?.center || []).map(boss => [String(boss), "center"])));
+const strategyRegionMap = () => (state.strategyView ? bossRegionsFrom(state.strategyView.payload) : state.strategyRegions);
+const killFactor = (member, region) => (100 + number(member.profileKills) + region + 6) * 1.09 * 10;
+function bossFactor(member, boss, regions) {
+  const region = boss === "mob" ? "" : regions[String(boss)]; // 일몹은 항상 4지역 평균
+  return killFactor(member, region === "center" ? 0 : region ? memberRegions(member)[region] : regionAverage(member));
+}
+function scoreMember(member, times, boss, regions = strategyRegionMap()) {
   const total = number(member.totalMin) * 60 + number(member.totalSec);
   const memberTimes = times[member.id] || {};
-  const used = Object.values(memberTimes).reduce((sum, item) => sum + number(item.min) * 60 + number(item.sec), 0);
-  const current = memberTimes[boss] || {};
-  const currentSeconds = number(current.min) * 60 + number(current.sec);
-  const factor = (100 + number(member.profileKills) + number(member.regionKills) + 6) * 1.09 * 10;
-  // 지역 격추 제외로 체크한 보스에 쓴 시간만큼은 지역 격추 점수(제외분)를 총점수에서 뺀다. (총점수 − 남은 점수 = 실제 낸 점수)
-  const excluded = Object.entries(memberTimes).reduce((sum, [key, item]) => sum + (factor - bossFactor(member, key, center)) * (number(item.min) * 60 + number(item.sec)), 0);
-  const totalScore = Math.max(0, Math.round(factor * total - excluded));
-  const remainScore = Math.round(factor * Math.max(0, total - used)); // 남은 시간 × 격추점. 제외분은 이미 쓴 시간에서 빠졌으므로 여기서 또 빼지 않는다(빼면 남은 시간이 있어도 0이 됨).
-  return { total, used, remain: Math.max(0, total - used), currentSeconds, currentScore: Math.round(bossFactor(member, boss, center) * currentSeconds), totalScore, remainScore };
+  const secondsOf = item => number(item.min) * 60 + number(item.sec);
+  const used = Object.values(memberTimes).reduce((sum, item) => sum + secondsOf(item), 0);
+  const currentSeconds = secondsOf(memberTimes[boss] || {});
+  const usedScore = Object.entries(memberTimes).reduce((sum, [key, item]) => sum + bossFactor(member, key, regions) * secondsOf(item), 0);
+  const remainRaw = killFactor(member, regionAverage(member)) * Math.max(0, total - used);
+  // 총점수 = 보스별로 실제 낸 점수 + 남은 점수
+  return { total, used, remain: Math.max(0, total - used), currentSeconds, currentScore: Math.round(bossFactor(member, boss, regions) * currentSeconds), totalScore: Math.round(usedScore + remainRaw), remainScore: Math.round(remainRaw) };
 }
 
 async function copyText(text) {
@@ -366,10 +378,10 @@ function renderStrategySummary(snapshot) {
     return { boss, seconds, standby, mob: boss === "mob" };
   }).filter(item => item.seconds >= 1 || item.standby);
 
-  const center = (snapshot.payload?.center || []).map(String);
+  const regions = bossRegionsFrom(snapshot.payload);
   const rows = members.map(member => {
     const bossValues = bossTotals.map(({ boss }) => {
-      const factor = bossFactor(member, boss, center);
+      const factor = bossFactor(member, boss, regions);
       const time = times[member.id]?.[boss] || {};
       const seconds = number(time.min) * 60 + number(time.sec);
       return { seconds, score: Math.round(factor * seconds), standby: Boolean(time.standby) && seconds < 1, mob: boss === "mob" };
@@ -392,7 +404,7 @@ function renderStrategySummary(snapshot) {
     <section class="panel">
       <div class="panel-header"><h2>${escapeHtml(snapshot.title || snapshot.date)} 보스별 전략 요약</h2><span class="chip">읽기 전용</span></div>
       ${bossTotals.length ? `<div class="table-wrap"><table class="strategy-summary-table"><thead>
-        <tr><th rowspan="2">닉네임</th>${bossTotals.map(item => `<th colspan="2" class="${item.mob ? "mob-col" : ""}">${bossLabel(item.boss)}${center.includes(String(item.boss)) ? ' <span class="center-badge">지역 격추 제외</span>' : ""}</th>`).join("")}<th rowspan="2">총 사용시간</th><th rowspan="2">총 점수</th></tr>
+        <tr><th rowspan="2">닉네임</th>${bossTotals.map(item => `<th colspan="2" class="${item.mob ? "mob-col" : ""}">${bossLabel(item.boss)}${!item.mob && regions[item.boss] ? ` <span class="center-badge">${regionLabel(regions[item.boss])}</span>` : ""}</th>`).join("")}<th rowspan="2">총 사용시간</th><th rowspan="2">총 점수</th></tr>
         <tr>${bossTotals.map(item => `<th class="${item.mob ? "mob-col" : ""}">시간</th><th class="${item.mob ? "mob-col" : ""}">점수</th>`).join("")}</tr>
       </thead><tbody>
         ${rows.map(row => `<tr><td class="name-cell">${escapeHtml(row.member.name)}</td>${row.bossValues.map(item => item.standby ? `<td class="summary-time"><span class="standby-badge">오더대기</span></td><td class="score-cell">-</td>` : `<td class="summary-time ${item.mob ? "mob-col" : ""}">${formatTime(item.seconds)}</td><td class="score-cell ${item.mob ? "mob-col" : ""}">${formatNumber(item.score)}</td>`).join("")}<td class="summary-time">${formatTime(row.bossValues.reduce((sum, item) => sum + item.seconds, 0))}</td><td class="score-cell">${formatNumber(row.bossValues.reduce((sum, item) => sum + item.score, 0))}</td></tr>`).join("")}
@@ -402,7 +414,7 @@ function renderStrategySummary(snapshot) {
     <section class="panel" style="margin-top:14px"><div class="panel-header"><h3>이전 전략 기록</h3></div><div class="panel-body">${snapshotHistory("strategy")}</div></section>`;
 }
 
-// 남은시간 / 남은점수 열 정렬 (표시 순서만 바꾸며 참가자 순서는 유지)
+// 전략표 열 정렬 (표시 순서만 바꾸며 참가자 순서는 유지)
 function sortHeader(key, label, cls = "") {
   const active = state.strategySort?.key === key;
   const arrow = active ? (state.strategySort.dir === "asc" ? " ▲" : " ▼") : "";
@@ -426,8 +438,9 @@ function renderStrategy() {
   const times = strategyTimesForView();
   const boss = state.strategyView?.payload?.boss || state.strategyBoss;
   const date = state.strategyView?.date || dateToday();
-  const centerList = strategyCenterList();
-  const metrics = members.map(member => scoreMember(member, times, boss, centerList));
+  const regions = strategyRegionMap();
+  const bossRegion = boss === "mob" ? "" : regions[String(boss)] || "";
+  const metrics = members.map(member => scoreMember(member, times, boss, regions));
   const totalRemainTime = metrics.reduce((sum, item) => sum + item.remain, 0);
   const totalTime = metrics.reduce((sum, item) => sum + item.total, 0);
   const totalRemainScore = metrics.reduce((sum, item) => sum + item.remainScore, 0);
@@ -439,7 +452,7 @@ function renderStrategy() {
       <div class="toolbar-left">
         <label class="field-label">기록 날짜<input id="strategy-date" class="date-input" type="date" value="${escapeHtml(date)}" ${viewing ? "disabled" : ""}></label>
         <div class="boss-switch" role="group" aria-label="현재 보스">${bossRange(strategyBossCount()).map((_, index) => `<button class="boss-choice ${boss === index + 1 ? "active" : ""}" data-action="select-boss" data-boss="${index + 1}" type="button" ${viewing ? "disabled" : ""}>B${index + 1}</button>`).join("")}<button class="boss-choice boss-choice-mob ${boss === "mob" ? "active" : ""}" data-action="select-boss" data-boss="mob" type="button" ${viewing ? "disabled" : ""}>일몹</button>${viewing ? "" : `<button class="boss-choice boss-add" data-action="add-strategy-boss" type="button" title="보스 추가 (최대 ${MAX_BOSSES}개)" ${strategyBossCount() >= MAX_BOSSES ? "disabled" : ""}>＋ 보스 추가</button>${strategyBossCount() > MIN_BOSSES ? `<button class="boss-choice boss-add" data-action="remove-strategy-boss" type="button" title="마지막 보스(B${strategyBossCount()}) 삭제 — 입력된 시간이 없을 때만">－ B${strategyBossCount()} 삭제</button>` : ""}`}</div>
-        ${boss === "mob" ? "" : `<label class="center-check"><input type="checkbox" data-action="toggle-center" data-boss="${boss}" ${centerList.includes(String(boss)) ? "checked" : ""} ${viewing ? "disabled" : ""}><span class="center-track" aria-hidden="true"></span><span class="center-text">${bossLabel(boss)} 지역 격추 제외</span></label>`}
+        ${boss === "mob" ? "" : `<label class="field-label">${bossLabel(boss)} 지역<select data-strategy-region="${boss}" ${viewing ? "disabled" : ""}><option value="">선택 안 함 (4지역 평균)</option>${BOSS_REGIONS.map(([key, label]) => `<option value="${key}" ${bossRegion === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>`}
       </div>
       <div class="toolbar-right">
         ${viewing ? `<button class="button button-secondary" data-action="strategy-current">현재 입력으로 돌아가기</button><button class="button button-primary" data-action="copy-history" data-kind="strategy">이 기록 불러와 새로 작성</button>` : `<button class="button button-secondary" data-action="add-member">＋ 참가자 추가</button><span class="import-time">${state.lastImportAt ? `마지막 불러옴 ${formatKst(state.lastImportAt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "불러온 시각 없음"}</span><button class="button button-secondary" data-action="import-kills">↻ 격추 불러오기</button><button class="button button-secondary" data-action="save-draft">임시저장</button><button class="button button-primary" data-action="save-strategy">전략 기록 저장</button><button class="button button-secondary" data-action="new-strategy">새 기록 작성</button>`}
@@ -449,22 +462,22 @@ function renderStrategy() {
     <div class="metric-grid">
       <div class="metric"><div class="metric-label">길드 남은 시간 / 총 시간</div><div class="metric-value">${formatTime(totalRemainTime)} <span class="muted">/ ${formatTime(totalTime)}</span></div></div>
       <div class="metric"><div class="metric-label">길드 남은 점수</div><div class="metric-value">${formatNumber(totalRemainScore)} <span class="muted">/ ${formatNumber(totalScoreSum)}</span></div></div>
-      <div class="metric"><div class="metric-label">${bossLabel(boss)} 예상 점수${centerList.includes(String(boss)) ? " (지역 격추 제외)" : ""}</div><div class="metric-value">${formatNumber(bossScore)}</div></div>
+      <div class="metric"><div class="metric-label">${bossLabel(boss)} 예상 점수${boss === "mob" ? " (4지역 평균)" : bossRegion ? ` (${regionLabel(bossRegion)})` : ""}</div><div class="metric-value">${formatNumber(bossScore)}</div></div>
       <div class="metric"><div class="metric-label">참가자</div><div class="metric-value">${members.length}<span class="muted"> 명</span></div></div>
     </div>
     <details id="participant-basic-info" class="panel participant-settings" ${state.basicInfoOpen ? "open" : ""}>
-      <summary><span>참가자 기본 정보 설정</span><span class="settings-summary-meta">${members.length}명 · 프로필/지역 격추 · 총시간</span></summary>
-      <div class="table-wrap"><table><thead><tr><th>닉네임</th><th>프로필 격추</th><th>지역 격추</th><th>총시간(초)</th>${viewing ? "" : "<th>제외</th>"}</tr></thead><tbody>${members.map(member => `<tr>
+      <summary><span>참가자 기본 정보 설정</span><span class="settings-summary-meta">${members.length}명 · 프로필/지역별 격추 · 총시간</span></summary>
+      <div class="table-wrap"><table><thead><tr><th>닉네임</th><th>프로필 격추</th>${KILL_CATS.map(([, label]) => `<th>${label}</th>`).join("")}<th>총시간(초)</th>${viewing ? "" : "<th>제외</th>"}</tr></thead><tbody>${members.map(member => `<tr>
         <td><input type="text" value="${escapeHtml(member.name)}" data-member="${escapeHtml(member.id)}" data-prop="name" aria-label="${escapeHtml(member.name)} 이름" ${viewing ? "disabled" : ""}></td>
         <td><input type="number" min="0" step="any" value="${number(member.profileKills)}" data-member="${escapeHtml(member.id)}" data-prop="profileKills" aria-label="${escapeHtml(member.name)} 프로필 격추" ${viewing ? "disabled" : ""}></td>
-        <td><input type="number" min="0" step="any" value="${number(member.regionKills)}" data-member="${escapeHtml(member.id)}" data-prop="regionKills" aria-label="${escapeHtml(member.name)} 지역 격추" ${viewing ? "disabled" : ""}></td>
+        ${KILL_CATS.map(([key, label]) => `<td><input type="number" min="0" step="any" value="${memberRegions(member)[key]}" data-member="${escapeHtml(member.id)}" data-prop="region" data-region="${key}" aria-label="${escapeHtml(member.name)} ${label} 지역 격추" ${viewing ? "disabled" : ""}></td>`).join("")}
         <td>${totalSecondsSelect(member, viewing)}</td>
         ${viewing ? "" : `<td><button class="button button-danger button-small participant-remove" data-action="remove-member" data-member="${escapeHtml(member.id)}" type="button" title="참가자 제외" aria-label="${escapeHtml(member.name)} 참가자 제외">×</button></td>`}
       </tr>`).join("")}</tbody></table></div>
     </details>
     <div class="panel">
       <div class="panel-header"><h2>전략표 · ${bossLabel(boss)}</h2><span class="chip">${viewing ? "이전 기록" : "자동 계산"}</span></div>
-      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th>${sortHeader("currentSeconds", `${bossLabel(boss)} 사용시간`, "active-boss-column")}<th>${bossLabel(boss)} 점수</th>${sortHeader("used", "사용시간")}${sortHeader("remain", "남은시간 / 총시간")}${sortHeader("remainScore", "남은점수 / 총점수")}${boss === "mob" ? "" : `<th>${bossLabel(boss)} 오더대기</th>`}</tr></thead>
+      <div class="table-wrap"><table class="strategy-table"><thead><tr><th>닉네임</th>${sortHeader("currentSeconds", `${bossLabel(boss)} 사용시간`, "active-boss-column")}${sortHeader("currentScore", `${bossLabel(boss)} 점수`)}${sortHeader("used", "사용시간")}${sortHeader("remain", "남은시간 / 총시간")}${sortHeader("remainScore", "남은점수 / 총점수")}${boss === "mob" ? "" : `<th>${bossLabel(boss)} 오더대기</th>`}</tr></thead>
       <tbody>${strategyOrder(metrics).map(index => {
         const member = members[index];
         const score = metrics[index];
@@ -710,7 +723,6 @@ function updateAttendanceRow(index) {
 }
 
 /* ---------- 격추 ---------- */
-const KILL_CATS = [["pirate", "해적"], ["cat", "고양이"], ["wolf", "늑대"], ["food", "음식"]];
 const defaultTiers = () => [{ label: "보템", need: 180 }, { label: "파템", need: 140 }, { label: "초템", need: 120 }];
 
 const KILL_SECONDS = [1200, 1220, 1260, 1320];
@@ -1759,16 +1771,21 @@ async function importKills() {
   });
   await loadSnapshots("kills");
   const latestKills = state.snapshots.kills[0];
-  const regionByName = new Map(), secondsByName = new Map();
+  const rowByName = new Map(), secondsByName = new Map();
   let regionUpdated = 0, timeUpdated = 0;
   if (latestKills) {
     const { rows } = normalizeKillData(latestKills.payload);
-    rows.forEach(row => { regionByName.set(row.name.trim(), killRegionAvg(row)); secondsByName.set(row.name.trim(), killRowSeconds(row)); });
+    rows.forEach(row => { rowByName.set(row.name.trim(), row); secondsByName.set(row.name.trim(), killRowSeconds(row)); });
     state.members.forEach(member => {
-      const region = regionByName.get(member.name.trim());
-      if (region !== undefined && region > number(member.regionKills)) {
-        member.regionKills = Number(region.toFixed(2));
-        regionUpdated += 1;
+      // 지역별로 더 높을 때만 갱신한다. 지역별 값이 아직 없는 참가자는 기록 값을 그대로 가져온다.
+      const row = rowByName.get(member.name.trim());
+      if (row && KILL_CATS.some(([key]) => number(row.p[key]) > 0)) {
+        const before = member.regions ? memberRegions(member) : null;
+        const next = Object.fromEntries(KILL_CATS.map(([key]) => [key, Math.max(before?.[key] ?? 0, number(row.p[key]))]));
+        if (!before || KILL_CATS.some(([key]) => next[key] !== before[key])) {
+          member.regions = next;
+          regionUpdated += 1;
+        }
       }
       const seconds = secondsByName.get(member.name.trim());
       if (seconds) { member.totalMin = Math.floor(seconds / 60); member.totalSec = seconds % 60; timeUpdated += 1; }
@@ -2307,11 +2324,6 @@ document.addEventListener("click", async event => {
       localStorage.setItem("cathero-manager-strategy-sort", JSON.stringify(state.strategySort));
       renderStrategy();
     }
-    if (action === "toggle-center") {
-      const key = String(button.dataset.boss);
-      state.strategyCenter = state.strategyCenter.includes(key) ? state.strategyCenter.filter(item => item !== key) : [...state.strategyCenter, key];
-      renderStrategy(); return;
-    }
     if (action === "toggle-silver") {
       state.rivalDraft.silver = button.checked; renderRivals(); return;
     }
@@ -2325,7 +2337,7 @@ document.addEventListener("click", async event => {
       const used = state.members.some(member => { const t = state.strategyTimes[member.id]?.[last]; return t && (number(t.min) * 60 + number(t.sec) >= 1 || t.standby); });
       if (used) return showToast(`B${last}에 입력된 시간·오더대기가 있어 삭제할 수 없습니다. 먼저 비워 주세요.`);
       state.members.forEach(member => { delete state.strategyTimes[member.id]?.[last]; });
-      state.strategyCenter = state.strategyCenter.filter(key => key !== String(last));
+      delete state.strategyRegions[last];
       state.strategyBossCount -= 1;
       if (state.strategyBoss === last) state.strategyBoss = state.strategyBossCount;
       renderStrategy(); return;
@@ -2349,7 +2361,7 @@ document.addEventListener("click", async event => {
     if (action === "save-strategy") {
       await saveSettings();
       const date = pageContent.querySelector("#strategy-date").value || dateToday();
-      const payload = { members: state.members, boss: state.strategyBoss, times: state.strategyTimes, center: state.strategyCenter, bossCount: state.strategyBossCount };
+      const payload = { members: state.members, boss: state.strategyBoss, times: state.strategyTimes, regions: state.strategyRegions, bossCount: state.strategyBossCount };
       await saveSnapshot("strategy", date, payload, date);
       showToast("전략표를 날짜 기록으로 저장했습니다. 새로 작성하려면 '새 기록 작성'을 누르세요.");
     }
@@ -2357,9 +2369,9 @@ document.addEventListener("click", async event => {
       if (!window.confirm("입력 중인 보스 시간과 오더대기를 초기화하고 새로 작성합니다. 계속할까요?")) return;
       state.strategyTimes = {};
       state.strategyBoss = 1;
-      state.strategyCenter = [];
+      state.strategyRegions = {};
       state.strategyBossCount = MIN_BOSSES;
-      try { await putDraft("strategy", { boss: 1, times: {}, center: [], bossCount: MIN_BOSSES }); } catch { /* 다음 임시저장 때 덮어쓴다 */ }
+      try { await putDraft("strategy", { boss: 1, times: {}, regions: {}, bossCount: MIN_BOSSES }); } catch { /* 다음 임시저장 때 덮어쓴다 */ }
       renderStrategy(); showToast("새 전략표를 작성할 수 있습니다.");
     }
     if (action === "back-current") { state.historySelection[button.dataset.kind] = null; render(); }
@@ -2379,7 +2391,7 @@ document.addEventListener("click", async event => {
       if (kind === "strategy") {
         state.strategyTimes = payload.times || {};
         state.strategyBoss = payload.boss || 1;
-        state.strategyCenter = (payload.center || []).map(String);
+        state.strategyRegions = bossRegionsFrom(payload);
         state.strategyBossCount = clampBossCount(payload.bossCount);
         state.strategyView = null;
       } else {
@@ -2666,6 +2678,7 @@ document.addEventListener("input", event => {
     const member = state.members.find(item => item.id === target.dataset.member);
     if (member) {
       if (target.dataset.prop === "totalSeconds") { const sec = number(target.value); member.totalMin = Math.floor(sec / 60); member.totalSec = sec % 60; }
+      else if (target.dataset.prop === "region") member.regions = { ...memberRegions(member), [target.dataset.region]: number(target.value) };
       else member[target.dataset.prop] = target.dataset.prop === "name" ? target.value : number(target.value);
       if (target.dataset.prop === "name") {
         const navChip = pageContent.querySelector(`[data-strategy-row="${CSS.escape(member.id)}"] .name-cell`);
@@ -2673,6 +2686,12 @@ document.addEventListener("input", event => {
       }
       updateStrategyOutput(member.id);
     }
+  }
+  if (target.dataset.strategyRegion) {
+    const boss = target.dataset.strategyRegion;
+    if (target.value) state.strategyRegions[boss] = target.value;
+    else delete state.strategyRegions[boss];
+    renderStrategy();
   }
   if (target.dataset.member && target.dataset.time) {
     const id = target.dataset.member;
